@@ -10,6 +10,7 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "check:adr": "node scripts/check-adr-drift.mjs",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @salvage/db migrate",

@@ -34,6 +34,7 @@ describe("GitHub Actions CI workflow", () => {
     expect(ciWorkflow).toMatch(/pnpm run setup/);
     expect(ciWorkflow).toMatch(/SKIP_DOCKER:\s*"1"/);
     expect(ciWorkflow).toMatch(/pnpm run format:check/);
+    expect(ciWorkflow).toMatch(/pnpm run check:adr/);
     expect(ciWorkflow).toMatch(/pnpm run lint/);
     expect(ciWorkflow).toMatch(/pnpm run typecheck/);
     expect(ciWorkflow).toMatch(/pnpm run build/);
