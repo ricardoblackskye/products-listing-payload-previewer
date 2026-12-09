@@ -8,11 +8,21 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
  * @returns {string}
  */
 function resolveUrlInput(input) {
-  return typeof input === "string"
-    ? input
-    : input instanceof URL
-      ? input.toString()
-      : (input?.url ?? String(input));
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.toString();
+  }
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    "url" in input &&
+    typeof input.url === "string"
+  ) {
+    return input.url;
+  }
+  return String(input);
 }
 
 /**

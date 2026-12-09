@@ -37,6 +37,7 @@ export function checkTcpPort(host, port, timeoutMs = 1000) {
   return new Promise((resolve) => {
     const socket = net.createConnection({ host, port });
 
+    /** @param {boolean} reachable */
     const finish = (reachable) => {
       socket.removeAllListeners();
       socket.destroy();
