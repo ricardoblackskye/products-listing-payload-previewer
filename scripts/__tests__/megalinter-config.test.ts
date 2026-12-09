@@ -51,4 +51,44 @@ describe("MegaLinter workflow and configuration", () => {
     expect(config).toMatch(/REPOSITORY_GITLEAKS_CONFIG_FILE:\s*\.gitleaks\.toml/);
     expect(config).toMatch(/REPOSITORY_SECRETLINT_CONFIG_FILE:\s*\.secretlintrc\.json/);
   });
+
+  it("provides aligned yamllint, markdownlint, gitleaks, secretlint, and ignore configs", () => {
+    const yamllint = readFileSync(resolve(ROOT_DIR, ".yamllint.yml"), "utf8");
+    expect(yamllint).toMatch(/document-start:\s*disable/);
+    expect(yamllint).toMatch(/truthy:\s*disable/);
+
+    const markdownlint = JSON.parse(
+      readFileSync(resolve(ROOT_DIR, ".markdownlint.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(markdownlint.MD013).toBe(false);
+    expect(markdownlint.MD032).toBe(false);
+    expect(markdownlint.MD033).toBe(false);
+    expect(markdownlint.MD024).toEqual({ siblings_only: true });
+
+    const gitleaks = readFileSync(resolve(ROOT_DIR, ".gitleaks.toml"), "utf8");
+    expect(gitleaks).toMatch(/useDefault\s*=\s*true/);
+    expect(gitleaks).toMatch(/\\\.env\\\.example/);
+    expect(gitleaks).not.toMatch(/apps\//);
+    expect(gitleaks).not.toMatch(/packages\//);
+
+    const secretlint = JSON.parse(
+      readFileSync(resolve(ROOT_DIR, ".secretlintrc.json"), "utf8"),
+    ) as {
+      rules: Array<{ id: string }>;
+    };
+    expect(secretlint.rules).toContainEqual({
+      id: "@secretlint/secretlint-rule-preset-recommend",
+    });
+
+    const secretlintIgnore = readFileSync(resolve(ROOT_DIR, ".secretlintignore"), "utf8");
+    expect(secretlintIgnore).toMatch(/^\.env\.example$/m);
+    expect(secretlintIgnore).not.toMatch(/^apps\//m);
+    expect(secretlintIgnore).not.toMatch(/^packages\//m);
+    expect(secretlintIgnore).not.toMatch(/^\.github\//m);
+
+    const gitignore = readFileSync(resolve(ROOT_DIR, ".gitignore"), "utf8");
+    const prettierIgnore = readFileSync(resolve(ROOT_DIR, ".prettierignore"), "utf8");
+    expect(gitignore).toMatch(/^megalinter-reports\/$/m);
+    expect(prettierIgnore).toMatch(/^megalinter-reports\/$/m);
+  });
 });
