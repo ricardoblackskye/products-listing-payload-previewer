@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ROOT_DIR = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 describe("MegaLinter workflow and configuration", () => {
-  it("runs MegaLinter v8 on pull_request and push to main with full git history and installed deps", () => {
+  it("runs MegaLinter v10 on pull_request and push to main with full git history and installed deps", () => {
     const workflow = readFileSync(resolve(ROOT_DIR, ".github/workflows/megalinter.yml"), "utf8");
 
     expect(workflow).toMatch(/push:\s*\n\s+branches:\s*\n\s+-\s*main/);
@@ -24,7 +24,7 @@ describe("MegaLinter workflow and configuration", () => {
     expect(workflow).toMatch(/node-version:\s*"22"/);
     expect(workflow).toMatch(/cache:\s*"pnpm"/);
     expect(workflow).toMatch(/pnpm install --frozen-lockfile/);
-    expect(workflow).toMatch(/uses:\s*oxsecurity\/megalinter@v8/);
+    expect(workflow).toMatch(/uses:\s*oxsecurity\/megalinter@v10/);
     expect(workflow).toMatch(/uses:\s*actions\/upload-artifact@v4/);
   });
 
