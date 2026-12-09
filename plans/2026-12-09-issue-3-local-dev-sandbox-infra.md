@@ -24,36 +24,38 @@
 
 ## File Structure
 
-| File | Responsibility |
-| --- | --- |
-| `docker-compose.yml` | Pinned `postgres:16.4-alpine` service with `pg_isready` healthcheck, persistent `postgres_data` volume, and env-only credentials. |
-| `.env.example` | Complete template documenting PostgreSQL and Wix environment variables with safe local-dev placeholders. |
-| `scripts/lib/env.mjs` | Pure ESM helpers to parse `.env` syntax, idempotently copy `.env.example` to `.env`, and load default env vars without overwriting injected values. |
-| `scripts/lib/network-guard.mjs` | Loopback URL checker and `globalThis.fetch` wrapper that blocks non-localhost outbound HTTP(S) calls during test runs. |
-| `scripts/lib/postgres.mjs` | `DATABASE_URL` host/port parser and TCP readiness polling helper (`waitForPostgres`) with injectable probe for deterministic testing. |
-| `scripts/vitest.setup.mjs` | Shared Vitest `setupFiles` entry point loading local `.env`/`.env.example` defaults and enabling the outbound network guard across all workspaces. |
-| `scripts/setup.mjs` | Executable CLI for `pnpm setup`: ensures `.env`, starts Docker PostgreSQL if not already reachable (unless `--skip-docker`), waits for readiness, and runs `@salvage/db` `migrate` + `seed`. |
-| `scripts/__tests__/infra-config.test.ts` | Validates `docker-compose.yml` (pinned tag, healthcheck, named volume, no hardcoded credentials) and `.env.example` (all required variables documented). |
-| `scripts/__tests__/env.test.ts` | Unit tests for `parseEnvContent`, `ensureEnvFile`, and `applyEnvDefaults`. |
-| `scripts/__tests__/network-guard.test.ts` | Unit tests for `isLoopbackUrl` and `installOutboundNetworkGuard`. |
-| `scripts/__tests__/postgres.test.ts` | Unit tests for `parsePostgresEndpoint` and `waitForPostgres`. |
-| `packages/db/package.json` | Adds placeholder idempotent `migrate` and `seed` scripts (to be replaced by ORM commands in Issue #6). |
-| `package.json` | Adds `setup`, `db:up`, `db:down`, `db:migrate`, `db:seed`, `test:infra`, and extends `lint` and `test` to cover `scripts/`. |
-| `eslint.config.mjs` | Adds Node.js globals for `scripts/**/*.mjs` so ESLint 9 flat config lints scripts cleanly. |
-| `vitest.config.ts` | Registers the `infra` Vitest project (`scripts/__tests__/**/*.test.ts`) alongside `apps/*` and `packages/*`. |
-| `apps/*/vitest.config.ts` & `packages/*/vitest.config.ts` (7 files) | Adds `setupFiles: ["../../scripts/vitest.setup.mjs"]` so every workspace enforces offline local-first test defaults. |
+| File                                                                | Responsibility                                                                                                                                                                               |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-compose.yml`                                                | Pinned `postgres:16.4-alpine` service with `pg_isready` healthcheck, persistent `postgres_data` volume, and env-only credentials.                                                            |
+| `.env.example`                                                      | Complete template documenting PostgreSQL and Wix environment variables with safe local-dev placeholders.                                                                                     |
+| `scripts/lib/env.mjs`                                               | Pure ESM helpers to parse `.env` syntax, idempotently copy `.env.example` to `.env`, and load default env vars without overwriting injected values.                                          |
+| `scripts/lib/network-guard.mjs`                                     | Loopback URL checker and `globalThis.fetch` wrapper that blocks non-localhost outbound HTTP(S) calls during test runs.                                                                       |
+| `scripts/lib/postgres.mjs`                                          | `DATABASE_URL` host/port parser and TCP readiness polling helper (`waitForPostgres`) with injectable probe for deterministic testing.                                                        |
+| `scripts/vitest.setup.mjs`                                          | Shared Vitest `setupFiles` entry point loading local `.env`/`.env.example` defaults and enabling the outbound network guard across all workspaces.                                           |
+| `scripts/setup.mjs`                                                 | Executable CLI for `pnpm setup`: ensures `.env`, starts Docker PostgreSQL if not already reachable (unless `--skip-docker`), waits for readiness, and runs `@salvage/db` `migrate` + `seed`. |
+| `scripts/__tests__/infra-config.test.ts`                            | Validates `docker-compose.yml` (pinned tag, healthcheck, named volume, no hardcoded credentials) and `.env.example` (all required variables documented).                                     |
+| `scripts/__tests__/env.test.ts`                                     | Unit tests for `parseEnvContent`, `ensureEnvFile`, and `applyEnvDefaults`.                                                                                                                   |
+| `scripts/__tests__/network-guard.test.ts`                           | Unit tests for `isLoopbackUrl` and `installOutboundNetworkGuard`.                                                                                                                            |
+| `scripts/__tests__/postgres.test.ts`                                | Unit tests for `parsePostgresEndpoint` and `waitForPostgres`.                                                                                                                                |
+| `packages/db/package.json`                                          | Adds placeholder idempotent `migrate` and `seed` scripts (to be replaced by ORM commands in Issue #6).                                                                                       |
+| `package.json`                                                      | Adds `setup`, `db:up`, `db:down`, `db:migrate`, `db:seed`, `test:infra`, and extends `lint` and `test` to cover `scripts/`.                                                                  |
+| `eslint.config.mjs`                                                 | Adds Node.js globals for `scripts/**/*.mjs` so ESLint 9 flat config lints scripts cleanly.                                                                                                   |
+| `vitest.config.ts`                                                  | Registers the `infra` Vitest project (`scripts/__tests__/**/*.test.ts`) alongside `apps/*` and `packages/*`.                                                                                 |
+| `apps/*/vitest.config.ts` & `packages/*/vitest.config.ts` (7 files) | Adds `setupFiles: ["../../scripts/vitest.setup.mjs"]` so every workspace enforces offline local-first test defaults.                                                                         |
 
 ---
 
 ### Task 1: Pinned PostgreSQL Docker Compose & Environment Template
 
 **Files:**
+
 - Create: `docker-compose.yml`
 - Create: `.env.example`
 - Modify: `vitest.config.ts`
 - Test: `scripts/__tests__/infra-config.test.ts`
 
 **Interfaces:**
+
 - Consumes: Root `vitest.config.ts` workspace configuration.
 - Produces:
   - `docker-compose.yml` exposing service `postgres` (`postgres:16.4-alpine`), named volume `postgres_data`, and `${POSTGRES_PORT:-5432}:5432`.
@@ -206,10 +208,12 @@ git commit -m "chore(infra): add pinned PostgreSQL docker-compose and .env.examp
 ### Task 2: Environment File Loader & Idempotent `.env` Provisioner
 
 **Files:**
+
 - Create: `scripts/lib/env.mjs`
 - Test: `scripts/__tests__/env.test.ts`
 
 **Interfaces:**
+
 - Consumes: `.env.example` format from Task 1.
 - Produces:
   - `parseEnvContent(content: string): Record<string, string>`
@@ -417,6 +421,7 @@ git commit -m "feat(infra): add env file parser and idempotent .env provisioner 
 ### Task 3: Offline-First Outbound Network Guard & Shared Vitest Setup
 
 **Files:**
+
 - Create: `scripts/lib/network-guard.mjs`
 - Create: `scripts/vitest.setup.mjs`
 - Test: `scripts/__tests__/network-guard.test.ts`
@@ -429,6 +434,7 @@ git commit -m "feat(infra): add env file parser and idempotent .env provisioner 
 - Modify: `apps/dealer-portal/vitest.config.ts`
 
 **Interfaces:**
+
 - Consumes: `applyEnvDefaults(rootDir, targetEnv)` from `scripts/lib/env.mjs` (Task 2).
 - Produces:
   - `isLoopbackUrl(input: string | URL | Request): boolean`
@@ -684,12 +690,14 @@ git commit -m "feat(infra): enforce offline loopback test defaults across worksp
 ### Task 4: PostgreSQL Readiness Poller & Root Bootstrap Script (`pnpm setup`)
 
 **Files:**
+
 - Create: `scripts/lib/postgres.mjs`
 - Create: `scripts/setup.mjs`
 - Test: `scripts/__tests__/postgres.test.ts`
 - Modify: `packages/db/package.json`
 
 **Interfaces:**
+
 - Consumes:
   - `ensureEnvFile(rootDir)` and `applyEnvDefaults(rootDir, targetEnv)` from `scripts/lib/env.mjs` (Task 2).
   - `@salvage/db` workspace scripts `migrate` and `seed`.
@@ -891,7 +899,9 @@ async function main() {
   const skipDocker = args.has("--skip-docker") || process.env.SKIP_DOCKER === "1";
 
   const { created, envPath } = ensureEnvFile(ROOT_DIR);
-  console.log(created ? `[setup] Created ${envPath} from .env.example` : `[setup] Using existing ${envPath}`);
+  console.log(
+    created ? `[setup] Created ${envPath} from .env.example` : `[setup] Using existing ${envPath}`,
+  );
 
   applyEnvDefaults(ROOT_DIR, process.env);
 
@@ -904,7 +914,9 @@ async function main() {
   const alreadyReachable = await checkTcpPort(host, port, 1000);
 
   if (!alreadyReachable && !skipDocker) {
-    console.log(`[setup] PostgreSQL not reachable at ${host}:${port}; starting docker compose postgres...`);
+    console.log(
+      `[setup] PostgreSQL not reachable at ${host}:${port}; starting docker compose postgres...`,
+    );
     runOrThrow("docker", ["compose", "up", "-d", "postgres"]);
   }
 
@@ -976,10 +988,12 @@ git commit -m "feat(infra): add PostgreSQL readiness poller and root setup scrip
 ### Task 5: Root Package Scripts, ESLint Node Globals & Full End-to-End Verification
 
 **Files:**
+
 - Modify: `package.json`
 - Modify: `eslint.config.mjs`
 
 **Interfaces:**
+
 - Consumes: `scripts/setup.mjs`, `docker-compose.yml`, `packages/db` (`migrate`, `seed`), and Vitest `infra` project from Tasks 1–4.
 - Produces:
   - Root scripts: `setup`, `db:up`, `db:down`, `db:migrate`, `db:seed`, `test:infra`.
@@ -1083,6 +1097,7 @@ export default tseslint.config(
 - [ ] **Step 3: Format and run full verification gates**
 
 Run:
+
 ```bash
 pnpm run format
 pnpm run build
@@ -1091,7 +1106,9 @@ pnpm run lint
 pnpm run test
 pnpm run format:check
 ```
+
 Expected:
+
 - `pnpm run build`: Exit 0, `7 successful, 7 total`
 - `pnpm run typecheck`: Exit 0, `11 successful, 11 total`
 - `pnpm run lint`: Exit 0 across all 7 workspaces and `scripts/`
@@ -1101,11 +1118,14 @@ Expected:
 - [ ] **Step 4: Verify local PostgreSQL bootstrap end-to-end (when Docker daemon is running)**
 
 Run:
+
 ```bash
 pnpm run setup
 docker compose ps
 ```
+
 Expected:
+
 - `.env` is created from `.env.example` (if missing)
 - `salvage-hub-postgres` starts and passes `pg_isready` healthcheck
 - `@salvage/db` `migrate` and `seed` execute cleanly with exit code `0`
