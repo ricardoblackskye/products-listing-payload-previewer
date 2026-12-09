@@ -4,8 +4,10 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  checkArchitecturalDrift,
   detectArchitecturalChangesRequiringAdrReview,
   parseAdrDocument,
+  runAdrDriftGuard,
   validateAdrDirectory,
 } from "../lib/adr-drift.mjs";
 
@@ -182,5 +184,38 @@ describe("ADR parser and structural validator", () => {
   });
 });
 
-// Placeholder constant kept for Task 4 live-repository drift test
-export const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+describe("live repository ADR drift guard", () => {
+  it("passes all structural ADR checks and architectural invariants on the current repository", () => {
+    const result = runAdrDriftGuard(REPO_ROOT);
+    expect(result.errors).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(result.adrCount).toBeGreaterThanOrEqual(6);
+    expect(result.checksRun).toBe(6);
+  });
+
+  it("reports ADR-0001/ADR-0002 drift when a synthetic repo violates strict TS or pinned Postgres", () => {
+    const fakeRoot = createTempRepo();
+    writeFileSync(join(fakeRoot, "pnpm-workspace.yaml"), "packages:\n  - apps/*\n", "utf8");
+    writeFileSync(
+      join(fakeRoot, "package.json"),
+      JSON.stringify({ name: "fake", packageManager: "npm@10.0.0" }),
+      "utf8",
+    );
+    writeFileSync(
+      join(fakeRoot, "tsconfig.base.json"),
+      JSON.stringify({ compilerOptions: { strict: false } }),
+      "utf8",
+    );
+    writeFileSync(
+      join(fakeRoot, "docker-compose.yml"),
+      "services:\n  postgres:\n    image: postgres:latest\n",
+      "utf8",
+    );
+
+    const result = checkArchitecturalDrift(fakeRoot);
+    expect(result.errors.some((e) => e.includes("[ADR-0001]"))).toBe(true);
+    expect(result.errors.some((e) => e.includes("[ADR-0002]"))).toBe(true);
+  });
+});

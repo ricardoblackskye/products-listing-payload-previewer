@@ -70,6 +70,9 @@ jobs:
       - name: Check formatting
         run: pnpm run format:check
 
+      - name: Check ADR governance and architectural drift
+        run: pnpm run check:adr
+
       - name: Lint workspaces and scripts
         run: pnpm run lint
 
