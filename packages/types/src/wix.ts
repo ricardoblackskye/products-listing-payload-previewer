@@ -111,7 +111,8 @@ export const WixV3PriceSchema = z.object({
   amount: z
     .string()
     .trim()
-    .regex(/^\d+(?:\.\d{1,2})?$/, "Price amount must be a decimal string with up to 2 decimals"),
+    .regex(/^\d+(?:\.\d{1,2})?$/, "Price amount must be a decimal string with up to 2 decimals")
+    .refine((value) => Number(value) > 0, "Price amount must be greater than 0"),
   currency: CurrencyCodeSchema,
 });
 
