@@ -1,0 +1,19 @@
+title = "Salvage Hub Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow documented non-secret local development and CI mock placeholders"
+paths = [
+  '''^\.env\.example$''',
+  '''^pnpm-lock\.yaml$''',
+  '''^scripts/__tests__/env\.test\.ts$''',
+  '''^scripts/__tests__/postgres\.test\.ts$''',
+  '''^plans/.*\.md$''',
+]
+regexes = [
+  '''salvage_local_dev_password''',
+  '''salvage_ci_password''',
+  '''local-mock-wix-api-key''',
+]
