@@ -13,6 +13,9 @@ describe("GitHub Actions CI workflow", () => {
     expect(ciWorkflow).toMatch(/pull_request:\s*\n\s+branches:\s*\n\s+-\s*main/);
     expect(ciWorkflow).toMatch(/permissions:\s*\n\s+contents:\s*read/);
     expect(ciWorkflow).toMatch(/concurrency:/);
+    expect(ciWorkflow).toMatch(
+      /cancel-in-progress:\s*\$\{\{\s*github\.ref != 'refs\/heads\/main'\s*\}\}/,
+    );
     expect(ciWorkflow).toMatch(/image:\s*postgres:16\.4-alpine/);
     expect(ciWorkflow).toMatch(/--health-cmd/);
     expect(ciWorkflow).toMatch(/pg_isready/);
