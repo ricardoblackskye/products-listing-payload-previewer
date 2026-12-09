@@ -16,6 +16,7 @@ describe("MegaLinter workflow and configuration", () => {
     expect(workflow).toMatch(
       /cancel-in-progress:\s*\$\{\{\s*github\.ref != 'refs\/heads\/main'\s*\}\}/,
     );
+    expect(workflow).toMatch(/uses:\s*actions\/checkout@v7/);
     expect(workflow).toMatch(/fetch-depth:\s*0/);
     expect(workflow).toMatch(/uses:\s*pnpm\/action-setup@v4/);
     expect(workflow).not.toMatch(/uses:\s*pnpm\/action-setup@v4\s*\n\s+with:\s*\n\s+version:/);

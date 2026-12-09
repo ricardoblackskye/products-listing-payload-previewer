@@ -19,6 +19,7 @@ describe("GitHub Actions CI workflow", () => {
     expect(ciWorkflow).toMatch(/image:\s*postgres:16\.4-alpine/);
     expect(ciWorkflow).toMatch(/--health-cmd/);
     expect(ciWorkflow).toMatch(/pg_isready/);
+    expect(ciWorkflow).toMatch(/uses:\s*actions\/checkout@v7/);
     expect(ciWorkflow).toMatch(/uses:\s*pnpm\/action-setup@v4/);
     expect(ciWorkflow).not.toMatch(/uses:\s*pnpm\/action-setup@v4\s*\n\s+with:\s*\n\s+version:/);
     expect(ciWorkflow).toMatch(/uses:\s*actions\/setup-node@v4/);
