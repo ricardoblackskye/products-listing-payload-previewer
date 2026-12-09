@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Verify Monorepo
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_USER: salvage
+          POSTGRES_PASSWORD: salvage_ci_password
+          POSTGRES_DB: salvage_hub
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U salvage -d salvage_hub"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_USER: salvage
+      POSTGRES_PASSWORD: salvage_ci_password
+      POSTGRES_DB: salvage_hub
+      POSTGRES_PORT: "5432"
+      # secretlint-disable-next-line
+      DATABASE_URL: postgresql://salvage:salvage_ci_password@127.0.0.1:5432/salvage_hub?schema=public
+      WIX_API_KEY: local-mock-wix-api-key
+      WIX_SITE_ID: local-mock-site-id
+      WIX_ACCOUNT_ID: local-mock-account-id
+      WIX_API_BASE_URL: http://127.0.0.1:4010
+      SKIP_DOCKER: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Bootstrap database environment
+        run: pnpm run setup
+
+      - name: Check formatting
+        run: pnpm run format:check
+
+      - name: Lint workspaces and scripts
+        run: pnpm run lint
+
+      - name: Typecheck workspaces
+        run: pnpm run typecheck
+
+      - name: Build workspaces
+        run: pnpm run build
+
+      - name: Run unit and infrastructure tests
+        run: pnpm run test
