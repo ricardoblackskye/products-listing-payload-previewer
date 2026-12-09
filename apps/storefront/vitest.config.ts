@@ -4,5 +4,6 @@ export default defineConfig({
   test: {
     name: "@salvage/storefront",
     include: ["src/**/*.test.ts"],
+    setupFiles: ["../../scripts/vitest.setup.mjs"],
   },
 });
