@@ -21,8 +21,11 @@ Run `pnpm run check:adr` locally (also enforced in `.github/workflows/ci.yml` an
 
 ## Decision Index
 
-| ID                                                             | Title                                                                      | Date       | Status   |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------- | -------- |
-| [0001](./0001-turborepo-pnpm-esm-monorepo-workspace.md)        | Turborepo + pnpm ESM workspace topology with strict TypeScript             | 2026-12-09 | Accepted |
-| [0002](./0002-offline-first-sandbox-and-env-injected-infra.md) | Offline-first sandbox testing and env-injected local PostgreSQL            | 2026-12-09 | Accepted |
-| [0003](./0003-ci-megalinter-and-sha256-git-compatibility.md)   | Split GitHub Actions CI + MegaLinter v10 pipeline with SHA-256 Git support | 2026-12-09 | Accepted |
+| ID                                                                             | Title                                                                              | Date       | Status   |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ---------- | -------- |
+| [0001](./0001-turborepo-pnpm-esm-monorepo-workspace.md)                        | Turborepo + pnpm ESM workspace topology with strict TypeScript                     | 2026-12-09 | Accepted |
+| [0002](./0002-offline-first-sandbox-and-env-injected-infra.md)                 | Offline-first sandbox testing and env-injected local PostgreSQL                    | 2026-12-09 | Accepted |
+| [0003](./0003-ci-megalinter-and-sha256-git-compatibility.md)                   | Split GitHub Actions CI + MegaLinter v10 pipeline with SHA-256 Git support         | 2026-12-09 | Accepted |
+| [0004](./0004-shared-zod-v4-domain-contracts-as-single-source-of-truth.md)     | @salvage/types Zod v4 schemas as the single source of truth                        | 2026-12-09 | Accepted |
+| [0005](./0005-wix-catalog-v1-v3-version-routing-and-sku-handle-idempotency.md) | Wix Catalog V1/V3 version-routed sync with deterministic SKU-to-handle idempotency | 2026-12-09 | Accepted |
+| [0006](./0006-adr-governance-and-automated-drift-guard.md)                     | Rigorous ADR governance and automated architectural drift guard                    | 2026-12-09 | Accepted |
