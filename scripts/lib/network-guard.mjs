@@ -3,13 +3,25 @@ import { URL } from "node:url";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 /**
+ * Extract a string URL representation from a fetch input safely.
+ * @param {unknown} input
+ * @returns {string}
+ */
+function resolveUrlInput(input) {
+  return typeof input === "string"
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : (input?.url ?? String(input));
+}
+
+/**
  * Determine whether a fetch input targets a local loopback host.
  * @param {string | URL | Request} input
  * @returns {boolean}
  */
 export function isLoopbackUrl(input) {
-  const rawUrl =
-    typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  const rawUrl = resolveUrlInput(input);
 
   try {
     const parsed = new URL(rawUrl);
@@ -34,8 +46,7 @@ export function installOutboundNetworkGuard(target = globalThis) {
   /** @type {typeof fetch} */
   const guardedFetch = (input, init) => {
     if (!isLoopbackUrl(input)) {
-      const label =
-        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const label = resolveUrlInput(input);
       return Promise.reject(
         new Error(
           `Outbound network call blocked in test mode: ${label}. Use local PostgreSQL or @salvage/wix-mock.`,

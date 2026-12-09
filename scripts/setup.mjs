@@ -53,7 +53,7 @@ async function main() {
     console.log(
       `[setup] PostgreSQL not reachable at ${host}:${port}; starting docker compose postgres...`,
     );
-    runOrThrow("docker", ["compose", "up", "-d", "postgres"]);
+    runOrThrow("docker", ["compose", "up", "-d", "--wait", "postgres"]);
   }
 
   console.log(`[setup] Waiting for PostgreSQL at ${host}:${port}...`);
