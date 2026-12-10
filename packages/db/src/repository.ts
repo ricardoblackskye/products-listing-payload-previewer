@@ -9,7 +9,7 @@ import {
   type SyncStatus,
   type UpdateListingInput,
 } from "@salvage/types";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { SalvageDb } from "./client.js";
 import {
   DuplicateSkuError,
@@ -101,10 +101,9 @@ export function createListingRepository(db: SalvageDb): ListingRepositoryContrac
     return row ? mapListingRow(row) : null;
   };
 
-  const transitionSyncStatus = async (
+  const assertSyncTransition = async (
     id: Listing["id"],
     nextStatus: SyncStatus,
-    options: TransitionSyncStatusOptions = {},
   ): Promise<Listing> => {
     const existing = await findById(id);
     if (!existing) {
@@ -114,6 +113,27 @@ export function createListingRepository(db: SalvageDb): ListingRepositoryContrac
     if (!canTransitionSyncStatus(existing.syncStatus, nextStatus)) {
       throw new InvalidSyncStateTransitionError(existing.syncStatus, nextStatus);
     }
+
+    return existing;
+  };
+
+  const throwOptimisticSyncConflict = async (
+    id: Listing["id"],
+    nextStatus: SyncStatus,
+  ): Promise<never> => {
+    const latest = await findById(id);
+    if (!latest) {
+      throw new ListingNotFoundError(id);
+    }
+    throw new InvalidSyncStateTransitionError(latest.syncStatus, nextStatus);
+  };
+
+  const transitionSyncStatus = async (
+    id: Listing["id"],
+    nextStatus: SyncStatus,
+    options: TransitionSyncStatusOptions = {},
+  ): Promise<Listing> => {
+    const existing = await assertSyncTransition(id, nextStatus);
 
     const nextWixProductId =
       options.wixProductId !== undefined ? options.wixProductId : existing.wixProductId;
@@ -136,12 +156,12 @@ export function createListingRepository(db: SalvageDb): ListingRepositoryContrac
         lastSyncedAt: nextLastSyncedAt,
         updatedAt: new Date(),
       })
-      .where(eq(listings.id, id))
+      .where(and(eq(listings.id, id), eq(listings.syncStatus, existing.syncStatus)))
       .returning();
 
     const updated = rows[0];
     if (!updated) {
-      throw new ListingNotFoundError(id);
+      return throwOptimisticSyncConflict(id, nextStatus);
     }
     return mapListingRow(updated);
   };
@@ -200,6 +220,11 @@ export function createListingRepository(db: SalvageDb): ListingRepositoryContrac
 
     async update(id: Listing["id"], patch: UpdateListingInput): Promise<Listing> {
       const parsed = UpdateListingInputSchema.parse(patch);
+      const expectedSyncStatus =
+        parsed.syncStatus !== undefined
+          ? (await assertSyncTransition(id, parsed.syncStatus)).syncStatus
+          : undefined;
+
       const updateValues: Partial<typeof listings.$inferInsert> = {
         updatedAt: new Date(),
       };
@@ -215,15 +240,19 @@ export function createListingRepository(db: SalvageDb): ListingRepositoryContrac
       if (parsed.mediaUrls !== undefined) updateValues.mediaUrls = parsed.mediaUrls;
       if (parsed.syncStatus !== undefined) updateValues.syncStatus = parsed.syncStatus;
 
+      const predicate =
+        expectedSyncStatus !== undefined
+          ? and(eq(listings.id, id), eq(listings.syncStatus, expectedSyncStatus))
+          : eq(listings.id, id);
+
       try {
-        const rows = await db
-          .update(listings)
-          .set(updateValues)
-          .where(eq(listings.id, id))
-          .returning();
+        const rows = await db.update(listings).set(updateValues).where(predicate).returning();
 
         const updated = rows[0];
         if (!updated) {
+          if (parsed.syncStatus !== undefined) {
+            return throwOptimisticSyncConflict(id, parsed.syncStatus);
+          }
           throw new ListingNotFoundError(id);
         }
         return mapListingRow(updated);

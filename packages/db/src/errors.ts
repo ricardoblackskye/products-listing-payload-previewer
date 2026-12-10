@@ -32,17 +32,23 @@ export class InvalidSyncStateTransitionError extends Error {
   }
 }
 
-function getPgErrorCode(error: unknown): string | undefined {
-  if (typeof error !== "object" || error === null) {
+function getPgErrorCode(
+  error: unknown,
+  visited: Set<object> = new Set(),
+  depth = 0,
+): string | undefined {
+  if (typeof error !== "object" || error === null || depth > 8 || visited.has(error)) {
     return undefined;
   }
+
+  visited.add(error);
 
   if ("code" in error && typeof error.code === "string") {
     return error.code;
   }
 
   if ("cause" in error) {
-    return getPgErrorCode(error.cause);
+    return getPgErrorCode(error.cause, visited, depth + 1);
   }
 
   return undefined;
