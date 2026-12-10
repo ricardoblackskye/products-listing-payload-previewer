@@ -17,7 +17,7 @@ import {
 const TEST_SKU_PREFIX = "ITEST-DB-";
 
 describe("PostgreSQL persistence integration (@salvage/db)", () => {
-  let client: DbClientHandle;
+  let client: DbClientHandle | undefined;
   let repo: ListingRepositoryContract;
 
   beforeAll(async () => {
@@ -30,12 +30,21 @@ describe("PostgreSQL persistence integration (@salvage/db)", () => {
   });
 
   beforeEach(async () => {
+    if (!client) {
+      return;
+    }
     await client.db.delete(listings).where(like(listings.sku, `${TEST_SKU_PREFIX}%`));
   });
 
   afterAll(async () => {
-    await client.db.delete(listings).where(like(listings.sku, `${TEST_SKU_PREFIX}%`));
-    await client.close();
+    if (!client) {
+      return;
+    }
+    try {
+      await client.db.delete(listings).where(like(listings.sku, `${TEST_SKU_PREFIX}%`));
+    } finally {
+      await client.close();
+    }
   });
 
   it("supports full CRUD lifecycle and preserves canonical @salvage/types fields", async () => {
@@ -177,6 +186,10 @@ describe("PostgreSQL persistence integration (@salvage/db)", () => {
   });
 
   it("runs seedDatabase idempotently across multiple sync states without duplicating rows", async () => {
+    if (!client) {
+      throw new Error("Database client was not initialized.");
+    }
+
     const first = await seedDatabase(client.db);
     expect(first.listingsUpserted).toBe(SEED_LISTINGS.length);
 
