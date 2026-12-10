@@ -7,6 +7,12 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createWixMockServer, type WixMockServerHandle } from "./index.js";
 
+interface ErrorEnvelope {
+  readonly code: string;
+  readonly message?: string;
+  readonly details?: unknown[];
+}
+
 const AUTH_HEADERS = {
   Authorization: "local-mock-wix-api-key",
   "wix-site-id": "local-mock-site-id",
@@ -73,6 +79,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
   it("enforces required Wix auth headers and optional exact credential matching", async () => {
     const missing = await fetch(`${baseUrl}/stores/v1/catalog/version`);
     expect(missing.status).toBe(401);
+    expect(((await missing.json()) as ErrorEnvelope).code).toBe("UNAUTHORIZED");
 
     mockServer.configure({
       expectedApiKey: "expected-key",
@@ -84,6 +91,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
       headers: AUTH_HEADERS,
     });
     expect(wrong.status).toBe(401);
+    expect(((await wrong.json()) as ErrorEnvelope).code).toBe("UNAUTHORIZED");
 
     const valid = await fetch(`${baseUrl}/stores/v1/catalog/version`, {
       headers: {
@@ -106,6 +114,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
       body: JSON.stringify(V1_PAYLOAD),
     });
     expect(v1InV3.status).toBe(403);
+    expect(((await v1InV3.json()) as ErrorEnvelope).code).toBe("CATALOG_VERSION_MISMATCH");
 
     // Switch to V1 via admin endpoint
     const cfgRes = await fetch(`${baseUrl}/__admin/config`, {
@@ -116,6 +125,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
     expect(cfgRes.status).toBe(200);
 
     const verRes = await fetch(`${baseUrl}/stores/v1/catalog/version`, { headers: AUTH_HEADERS });
+    expect(verRes.status).toBe(200);
     expect(WixCatalogVersionResponseSchema.parse(await verRes.json())).toEqual({
       catalogVersion: "V1_CATALOG",
     });
@@ -127,6 +137,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
       body: JSON.stringify(V3_PAYLOAD),
     });
     expect(v3InV1.status).toBe(403);
+    expect(((await v3InV1.json()) as ErrorEnvelope).code).toBe("CATALOG_VERSION_MISMATCH");
   });
 
   it("supports idempotent V3 handle upserts, paired inventory, lookup, and PATCH updates", async () => {
@@ -179,6 +190,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
     );
 
     const stateRes = await fetch(`${baseUrl}/__admin/state`);
+    expect(stateRes.status).toBe(200);
     const state = (await stateRes.json()) as {
       products: unknown[];
       inventoryItems: unknown[];
@@ -247,6 +259,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
     });
     expect(r1.status).toBe(429);
     expect(r1.headers.get("retry-after")).toBe("2");
+    expect(((await r1.json()) as ErrorEnvelope).code).toBe("TOO_MANY_REQUESTS");
 
     const r2 = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
       method: "POST",
@@ -254,6 +267,7 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
       body: JSON.stringify(V3_PAYLOAD),
     });
     expect(r2.status).toBe(429);
+    expect(((await r2.json()) as ErrorEnvelope).code).toBe("TOO_MANY_REQUESTS");
 
     const r3 = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
       method: "POST",
@@ -268,5 +282,87 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
     const resetState = (await resetRes.json()) as { products: unknown[]; requestCount: number };
     expect(resetState.products).toHaveLength(0);
     expect(resetState.requestCount).toBe(0);
+  });
+
+  it("exposes health status and returns 404 for unknown products and routes", async () => {
+    const healthRes = await fetch(`${baseUrl}/health`);
+    expect(healthRes.status).toBe(200);
+    expect(await healthRes.json()).toEqual({ status: "ok", catalogMode: "V3" });
+
+    const missingHandle = await fetch(`${baseUrl}/stores/v3/products/by-handle/non-existent`, {
+      headers: AUTH_HEADERS,
+    });
+    expect(missingHandle.status).toBe(404);
+    expect(((await missingHandle.json()) as ErrorEnvelope).code).toBe("PRODUCT_NOT_FOUND");
+
+    const unknownV3Route = await fetch(`${baseUrl}/stores/v3/unknown-endpoint`, {
+      headers: AUTH_HEADERS,
+    });
+    expect(unknownV3Route.status).toBe(404);
+    expect(((await unknownV3Route.json()) as ErrorEnvelope).code).toBe("NOT_FOUND");
+
+    mockServer.configure({ mode: "V1" });
+    const missingSku = await fetch(`${baseUrl}/stores/v1/products/by-sku/MISSING-SKU`, {
+      headers: AUTH_HEADERS,
+    });
+    expect(missingSku.status).toBe(404);
+    expect(((await missingSku.json()) as ErrorEnvelope).code).toBe("PRODUCT_NOT_FOUND");
+
+    const unknownRoute = await fetch(`${baseUrl}/unknown/route`);
+    expect(unknownRoute.status).toBe(404);
+    expect(((await unknownRoute.json()) as ErrorEnvelope).code).toBe("NOT_FOUND");
+  });
+
+  it("returns 400 with structured error envelopes for malformed JSON, invalid admin config, and invalid payloads", async () => {
+    const malformedRes = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: "{not-valid-json",
+    });
+    expect(malformedRes.status).toBe(400);
+    expect(((await malformedRes.json()) as ErrorEnvelope).code).toBe("INVALID_JSON");
+
+    const badAdminRes = await fetch(`${baseUrl}/__admin/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "V2" }),
+    });
+    expect(badAdminRes.status).toBe(400);
+    expect(((await badAdminRes.json()) as ErrorEnvelope).code).toBe("INVALID_ADMIN_CONFIG");
+
+    const badV3Res = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ product: {} }),
+    });
+    expect(badV3Res.status).toBe(400);
+    const badV3Body = (await badV3Res.json()) as ErrorEnvelope;
+    expect(badV3Body.code).toBe("VALIDATION_ERROR");
+    expect(Array.isArray(badV3Body.details)).toBe(true);
+    expect(badV3Body.details?.length).toBeGreaterThan(0);
+
+    mockServer.configure({ mode: "V1" });
+
+    const badV1ProductRes = await fetch(`${baseUrl}/stores/v1/products`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ product: {} }),
+    });
+    expect(badV1ProductRes.status).toBe(400);
+    const badV1ProductBody = (await badV1ProductRes.json()) as ErrorEnvelope;
+    expect(badV1ProductBody.code).toBe("VALIDATION_ERROR");
+    expect(Array.isArray(badV1ProductBody.details)).toBe(true);
+    expect(badV1ProductBody.details?.length).toBeGreaterThan(0);
+
+    const badV1InvRes = await fetch(`${baseUrl}/stores/v2/inventoryItems/any-product-id`, {
+      method: "PATCH",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ inventoryItem: { quantity: -5 } }),
+    });
+    expect(badV1InvRes.status).toBe(400);
+    const badV1InvBody = (await badV1InvRes.json()) as ErrorEnvelope;
+    expect(badV1InvBody.code).toBe("VALIDATION_ERROR");
+    expect(Array.isArray(badV1InvBody.details)).toBe(true);
+    expect(badV1InvBody.details?.length).toBeGreaterThan(0);
   });
 });
