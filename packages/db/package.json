@@ -24,7 +24,7 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "migrate": "pnpm --filter @salvage/db... build && node dist/migrate-cli.js",
-    "seed": "node -e \"console.log('[db] Seed fixtures pending Task 3.')\"",
+    "seed": "pnpm --filter @salvage/db... build && node dist/seed-cli.js",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
   },
   "devDependencies": {
