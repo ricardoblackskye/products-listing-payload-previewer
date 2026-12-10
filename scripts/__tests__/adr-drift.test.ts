@@ -191,8 +191,8 @@ describe("live repository ADR drift guard", () => {
     const result = runAdrDriftGuard(REPO_ROOT);
     expect(result.errors).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(result.adrCount).toBeGreaterThanOrEqual(7);
-    expect(result.checksRun).toBe(7);
+    expect(result.adrCount).toBeGreaterThanOrEqual(8);
+    expect(result.checksRun).toBe(8);
   });
 
   it("reports ADR-0001/ADR-0002 drift when a synthetic repo violates strict TS or pinned Postgres", () => {

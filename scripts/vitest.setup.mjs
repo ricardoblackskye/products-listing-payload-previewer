@@ -1,10 +1,10 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import process from "node:process";
-import { URL, fileURLToPath } from "node:url";
+import { fileURLToPath } from "node:url";
 import { applyEnvDefaults } from "./lib/env.mjs";
 import { installOutboundNetworkGuard, isLoopbackUrl } from "./lib/network-guard.mjs";
 
-const ROOT_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 applyEnvDefaults(ROOT_DIR, process.env);
 

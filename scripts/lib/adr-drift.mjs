@@ -286,7 +286,7 @@ function readChecked(rootDir, relPath, errors, adrId) {
 }
 
 /**
- * Verify live repository files conform to Accepted ADR invariants (0001-0007).
+ * Verify live repository files conform to Accepted ADR invariants (0001-0008).
  * @param {string} rootDir
  * @returns {{ checksRun: number; errors: string[] }}
  */
@@ -451,6 +451,31 @@ export function checkArchitecturalDrift(rootDir) {
   if (drizzleJournal && !drizzleJournal.includes('"entries"')) {
     errors.push(
       "[ADR-0007] packages/db/drizzle/meta/_journal.json must track versioned migrations",
+    );
+  }
+
+  // ADR-0008: React 19 shared UI component library with Vitest jsdom and RTL
+  checksRun += 1;
+  const uiPkgRaw = readChecked(rootDir, "packages/ui/package.json", errors, "0008");
+  if (uiPkgRaw) {
+    const uiPkg = JSON.parse(uiPkgRaw);
+    if (typeof uiPkg.peerDependencies?.react !== "string" || !uiPkg.peerDependencies.react.trim()) {
+      errors.push('[ADR-0008] packages/ui/package.json must declare "peerDependencies.react"');
+    }
+  }
+  const uiTsconfigRaw = readChecked(rootDir, "packages/ui/tsconfig.json", errors, "0008");
+  if (uiTsconfigRaw) {
+    const uiTsconfig = JSON.parse(uiTsconfigRaw);
+    if (uiTsconfig.compilerOptions?.jsx !== "react-jsx") {
+      errors.push(
+        '[ADR-0008] packages/ui/tsconfig.json must set "compilerOptions.jsx" to "react-jsx"',
+      );
+    }
+  }
+  const uiVitestCfg = readChecked(rootDir, "packages/ui/vitest.config.ts", errors, "0008");
+  if (uiVitestCfg && !/environment:\s*["']jsdom["']/.test(uiVitestCfg)) {
+    errors.push(
+      '[ADR-0008] packages/ui/vitest.config.ts must configure the "jsdom" test environment',
     );
   }
 
