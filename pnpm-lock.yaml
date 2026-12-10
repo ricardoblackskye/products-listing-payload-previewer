@@ -276,6 +276,10 @@ importers:
       '@salvage/types':
         specifier: workspace:*
         version: link:../types
+    devDependencies:
+      '@salvage/wix-mock':
+        specifier: workspace:*
+        version: link:../wix-mock
 
   packages/wix-mock:
     dependencies:
