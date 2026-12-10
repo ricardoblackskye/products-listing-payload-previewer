@@ -238,11 +238,13 @@
 
 1. **Workspace DevDependency (`packages/wix-client/package.json`):**
    - Add:
+
      ```json
      "devDependencies": {
        "@salvage/wix-mock": "workspace:*"
      }
      ```
+
    - Run `pnpm install` to synchronize `pnpm-lock.yaml`, then verify `pnpm install --frozen-lockfile` exits `0`.
 
 2. **Integration Tests (`packages/wix-client/src/client.integration.test.ts`):**

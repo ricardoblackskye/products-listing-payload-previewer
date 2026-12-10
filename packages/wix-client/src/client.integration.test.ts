@@ -269,7 +269,7 @@ describe("@salvage/wix-client integration against @salvage/wix-mock", () => {
     mock.configure({ throttle429Count: 0 });
 
     const unauthorizedClient = createWixClient({
-      apiKey: "wrong-wix-api-key",
+      apiKey: "wrong-key",
       siteId: EXPECTED_SITE_ID,
       accountId: EXPECTED_ACCOUNT_ID,
       baseUrl,
