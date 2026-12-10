@@ -11,7 +11,12 @@ import {
   type WixCatalogMode,
   type WixSyncReadyListing,
 } from "@salvage/types";
-import { WixApiError, WixNetworkError, preflightListingForWix } from "@salvage/wix-client";
+import {
+  WixApiError,
+  WixNetworkError,
+  preflightListingForWix,
+  type WixUpsertResult,
+} from "@salvage/wix-client";
 import { type DealerPortalServices } from "./runtime.js";
 
 export interface ListingWithSyncDetails {
@@ -90,35 +95,11 @@ export async function syncSingleListing(
   await services.repository.transitionSyncStatus(listing.id, "SYNCING");
 
   let detectedMode: WixCatalogMode | null = null;
+  let upsertResult: WixUpsertResult;
 
   try {
     detectedMode = await services.wixClient.detectCatalogVersion();
-    const upsertResult = await services.wixClient.upsertListing(listing);
-
-    const syncedListing = await services.repository.transitionSyncStatus(listing.id, "SYNCED", {
-      wixProductId: upsertResult.wixProductId,
-      lastSyncedAt: new Date().toISOString(),
-    });
-
-    const syncEvent = await services.repository.recordSyncEvent({
-      listingId: listing.id,
-      catalogVersion: upsertResult.catalogVersion,
-      status: "SUCCESS",
-      httpStatus: upsertResult.httpStatus,
-      retryCount: upsertResult.retryCount,
-      errorMessage: null,
-    });
-
-    return {
-      ok: true,
-      listing: syncedListing,
-      syncEvent,
-      wixProductId: upsertResult.wixProductId,
-      catalogVersion: upsertResult.catalogVersion,
-      httpStatus: upsertResult.httpStatus,
-      retryCount: upsertResult.retryCount,
-      errorMessage: null,
-    };
+    upsertResult = await services.wixClient.upsertListing(listing);
   } catch (error) {
     const httpStatus = error instanceof WixApiError ? error.status : null;
     const retryCount =
@@ -147,6 +128,31 @@ export async function syncSingleListing(
       errorMessage,
     };
   }
+
+  const syncedListing = await services.repository.transitionSyncStatus(listing.id, "SYNCED", {
+    wixProductId: upsertResult.wixProductId,
+    lastSyncedAt: new Date().toISOString(),
+  });
+
+  const syncEvent = await services.repository.recordSyncEvent({
+    listingId: listing.id,
+    catalogVersion: upsertResult.catalogVersion,
+    status: "SUCCESS",
+    httpStatus: upsertResult.httpStatus,
+    retryCount: upsertResult.retryCount,
+    errorMessage: null,
+  });
+
+  return {
+    ok: true,
+    listing: syncedListing,
+    syncEvent,
+    wixProductId: upsertResult.wixProductId,
+    catalogVersion: upsertResult.catalogVersion,
+    httpStatus: upsertResult.httpStatus,
+    retryCount: upsertResult.retryCount,
+    errorMessage: null,
+  };
 }
 
 /**

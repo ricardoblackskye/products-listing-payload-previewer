@@ -462,15 +462,29 @@ describe("Dealer Portal sync route handlers integration (PostgreSQL + @salvage/w
     const autoReady = ((await autoReadyRes.json()) as ListingMutationResponse).listing;
     const autoFailed = ((await autoFailedRes.json()) as ListingMutationResponse).listing;
 
+    const scopedServices: DealerPortalServices = {
+      ...services,
+      repository: {
+        ...services.repository,
+        list: async (filter?: Parameters<ListingRepositoryContract["list"]>[0]) =>
+          (await services.repository.list(filter)).filter((item) =>
+            item.sku.startsWith(TEST_SKU_PREFIX),
+          ),
+      },
+    };
+
+    mockServer!.reset();
+
     const autoBatchRes = await handleBatchSyncListings(
       jsonRequest("http://localhost/api/listings/sync", "POST", {}),
-      services,
+      scopedServices,
     );
     expect(autoBatchRes.status).toBe(200);
     const autoBatch = (await autoBatchRes.json()) as BatchSyncOutcome;
 
-    expect(autoBatch.total).toBeGreaterThanOrEqual(2);
-    expect(autoBatch.succeeded).toBeGreaterThanOrEqual(2);
+    expect(autoBatch.total).toBe(2);
+    expect(autoBatch.succeeded).toBe(2);
+    expect(autoBatch.failed).toBe(0);
     expect(autoBatch.results.find((r) => r.listing.id === autoReady.id)?.ok).toBe(true);
     expect(autoBatch.results.find((r) => r.listing.id === autoFailed.id)?.ok).toBe(true);
     expect(autoBatch.results.some((r) => r.listing.id === draft.id)).toBe(false);
@@ -488,6 +502,7 @@ describe("Dealer Portal sync route handlers integration (PostgreSQL + @salvage/w
         .syncStatus,
     ).toBe("DRAFT");
 
+    expect(mockServer!.getState().products).toHaveLength(2);
     const productSkus = mockServer!.getState().products.map((product) => product.sku);
     expect(productSkus).toContain(autoReady.sku);
     expect(productSkus).toContain(autoFailed.sku);
