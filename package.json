@@ -15,6 +15,7 @@
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @salvage/db migrate",
     "db:seed": "pnpm --filter @salvage/db seed",
+    "wix-mock:start": "pnpm --filter @salvage/wix-mock start",
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint && eslint scripts eslint.config.mjs vitest.config.ts",
