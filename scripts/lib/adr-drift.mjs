@@ -286,7 +286,7 @@ function readChecked(rootDir, relPath, errors, adrId) {
 }
 
 /**
- * Verify live repository files conform to Accepted ADR invariants (0001-0006).
+ * Verify live repository files conform to Accepted ADR invariants (0001-0007).
  * @param {string} rootDir
  * @returns {{ checksRun: number; errors: string[] }}
  */
@@ -431,6 +431,27 @@ export function checkArchitecturalDrift(rootDir) {
   checksRun += 1;
   if (ciYml && !ciYml.includes("pnpm run check:adr")) {
     errors.push('[ADR-0006] .github/workflows/ci.yml must run "pnpm run check:adr"');
+  }
+
+  // ADR-0007: Drizzle ORM + pg persistence layer with versioned SQL migrations
+  checksRun += 1;
+  const dbPkgRaw = readChecked(rootDir, "packages/db/package.json", errors, "0007");
+  if (dbPkgRaw) {
+    const dbPkg = JSON.parse(dbPkgRaw);
+    if (!dbPkg.dependencies?.["drizzle-orm"] || !dbPkg.dependencies?.pg) {
+      errors.push('[ADR-0007] packages/db/package.json must depend on "drizzle-orm" and "pg"');
+    }
+  }
+  const drizzleJournal = readChecked(
+    rootDir,
+    "packages/db/drizzle/meta/_journal.json",
+    errors,
+    "0007",
+  );
+  if (drizzleJournal && !drizzleJournal.includes('"entries"')) {
+    errors.push(
+      "[ADR-0007] packages/db/drizzle/meta/_journal.json must track versioned migrations",
+    );
   }
 
   return { checksRun, errors };
