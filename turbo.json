@@ -1,6 +1,14 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "ui": "tui",
+  "globalPassThroughEnv": [
+    "DATABASE_URL",
+    "WIX_API_KEY",
+    "WIX_SITE_ID",
+    "WIX_ACCOUNT_ID",
+    "WIX_API_BASE_URL",
+    "ALLOW_OUTBOUND_NETWORK"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

@@ -40,4 +40,20 @@ describe("local infrastructure config", () => {
     expect(envExample).toMatch(/^WIX_API_BASE_URL=http:\/\/(127\.0\.0\.1|localhost):/m);
     expect(envExample).toMatch(/^DATABASE_URL=postgresql:\/\//m);
   });
+
+  it("passes runtime database and Wix env vars through Turborepo strict env mode", () => {
+    const turboConfig = JSON.parse(readFileSync(resolve(ROOT_DIR, "turbo.json"), "utf8")) as {
+      globalPassThroughEnv?: string[];
+    };
+
+    expect(turboConfig.globalPassThroughEnv).toEqual(
+      expect.arrayContaining([
+        "DATABASE_URL",
+        "WIX_API_KEY",
+        "WIX_SITE_ID",
+        "WIX_ACCOUNT_ID",
+        "WIX_API_BASE_URL",
+      ]),
+    );
+  });
 });

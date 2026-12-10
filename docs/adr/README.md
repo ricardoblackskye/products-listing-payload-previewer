@@ -17,7 +17,7 @@ Run `pnpm run check:adr` locally (also enforced in `.github/workflows/ci.yml` an
 1. Sequential numbering with zero gaps or duplicate IDs.
 2. Exact format, valid ISO dates, valid status values, and valid `Superseded by NNNN` references.
 3. Synchronization between numbered ADR files and the index table below.
-4. Live codebase invariants tied to each `Accepted` ADR (`ADR-0001` through `ADR-0006`).
+4. Live codebase invariants tied to each `Accepted` ADR (`ADR-0001` through `ADR-0007`).
 
 ## Decision Index
 
@@ -29,3 +29,4 @@ Run `pnpm run check:adr` locally (also enforced in `.github/workflows/ci.yml` an
 | [0004](./0004-shared-zod-v4-domain-contracts-as-single-source-of-truth.md)     | @salvage/types Zod v4 schemas as the single source of truth                        | 2026-12-09 | Accepted |
 | [0005](./0005-wix-catalog-v1-v3-version-routing-and-sku-handle-idempotency.md) | Wix Catalog V1/V3 version-routed sync with deterministic SKU-to-handle idempotency | 2026-12-09 | Accepted |
 | [0006](./0006-adr-governance-and-automated-drift-guard.md)                     | Rigorous ADR governance and automated architectural drift guard                    | 2026-12-09 | Accepted |
+| [0007](./0007-drizzle-orm-and-postgres-persistence-layer.md)                   | Drizzle ORM + pg persistence layer with versioned SQL migrations                   | 2026-12-10 | Accepted |

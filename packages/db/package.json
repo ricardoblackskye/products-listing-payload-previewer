@@ -12,7 +12,9 @@
     }
   },
   "dependencies": {
-    "@salvage/types": "workspace:*"
+    "@salvage/types": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -20,8 +22,13 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "migrate": "node -e \"console.log('[db] No migrations configured yet (scheduled for Issue #6).')\"",
-    "seed": "node -e \"console.log('[db] No seed fixtures configured yet (scheduled for Issue #6).')\"",
+    "db:generate": "drizzle-kit generate",
+    "migrate": "pnpm --filter @salvage/db... build && node dist/migrate-cli.js",
+    "seed": "pnpm --filter @salvage/db... build && node dist/seed-cli.js",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11"
   }
 }
