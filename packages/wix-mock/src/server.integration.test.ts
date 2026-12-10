@@ -1,0 +1,272 @@
+import {
+  WixCatalogVersionResponseSchema,
+  WixV1InventoryUpdateResponseSchema,
+  WixV1ProductResponseSchema,
+  WixV3ProductWithInventoryResponseSchema,
+} from "@salvage/types";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createWixMockServer, type WixMockServerHandle } from "./index.js";
+
+const AUTH_HEADERS = {
+  Authorization: "local-mock-wix-api-key",
+  "wix-site-id": "local-mock-site-id",
+  "wix-account-id": "local-mock-account-id",
+  "content-type": "application/json",
+};
+
+const V3_PAYLOAD = {
+  product: {
+    name: "Victorian Carved Mahogany Hall Chair",
+    handle: "slv-1890-chair-001",
+    productType: "PHYSICAL",
+    description: "Late 19th-century English mahogany hall chair.",
+    sku: "SLV-1890-CHAIR-001",
+    price: { amount: "485.00", currency: "USD" },
+    visible: true,
+    media: { items: [{ url: "https://images.salvagehub.example/chair.jpg" }] },
+  },
+  inventory: {
+    trackQuantity: true,
+    quantity: 1,
+    inStock: true,
+  },
+};
+
+const V1_PAYLOAD = {
+  product: {
+    name: "Art Deco Hammered Brass Desk Lamp",
+    productType: "physical",
+    priceData: { price: 320, currency: "USD" },
+    description: "1920s hammered brass desk lamp.",
+    sku: "SLV-1925-LAMP-002",
+    visible: true,
+    manageVariants: false,
+  },
+};
+
+describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
+  let mockServer: WixMockServerHandle;
+  let baseUrl: string;
+
+  beforeAll(async () => {
+    mockServer = createWixMockServer({ mode: "V3" });
+    const started = await mockServer.start(0, "127.0.0.1");
+    baseUrl = started.baseUrl;
+  });
+
+  beforeEach(() => {
+    mockServer.reset();
+    mockServer.configure({
+      mode: "V3",
+      throttle429Count: 0,
+      retryAfterSeconds: 1,
+      expectedApiKey: null,
+      expectedSiteId: null,
+      expectedAccountId: null,
+    });
+  });
+
+  afterAll(async () => {
+    await mockServer.stop();
+  });
+
+  it("enforces required Wix auth headers and optional exact credential matching", async () => {
+    const missing = await fetch(`${baseUrl}/stores/v1/catalog/version`);
+    expect(missing.status).toBe(401);
+
+    mockServer.configure({
+      expectedApiKey: "expected-key",
+      expectedSiteId: "expected-site",
+      expectedAccountId: "expected-account",
+    });
+
+    const wrong = await fetch(`${baseUrl}/stores/v1/catalog/version`, {
+      headers: AUTH_HEADERS,
+    });
+    expect(wrong.status).toBe(401);
+
+    const valid = await fetch(`${baseUrl}/stores/v1/catalog/version`, {
+      headers: {
+        Authorization: "Bearer expected-key",
+        "wix-site-id": "expected-site",
+        "wix-account-id": "expected-account",
+      },
+    });
+    expect(valid.status).toBe(200);
+    expect(WixCatalogVersionResponseSchema.parse(await valid.json())).toEqual({
+      catalogVersion: "V3_CATALOG",
+    });
+  });
+
+  it("returns 403 on V3 endpoints when configured in V1 mode and 403 on V1 endpoints in V3 mode", async () => {
+    // V3 mode rejects V1 product endpoint
+    const v1InV3 = await fetch(`${baseUrl}/stores/v1/products`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V1_PAYLOAD),
+    });
+    expect(v1InV3.status).toBe(403);
+
+    // Switch to V1 via admin endpoint
+    const cfgRes = await fetch(`${baseUrl}/__admin/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mode: "V1" }),
+    });
+    expect(cfgRes.status).toBe(200);
+
+    const verRes = await fetch(`${baseUrl}/stores/v1/catalog/version`, { headers: AUTH_HEADERS });
+    expect(WixCatalogVersionResponseSchema.parse(await verRes.json())).toEqual({
+      catalogVersion: "V1_CATALOG",
+    });
+
+    // V1 mode rejects V3 endpoint with 403
+    const v3InV1 = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V3_PAYLOAD),
+    });
+    expect(v3InV1.status).toBe(403);
+  });
+
+  it("supports idempotent V3 handle upserts, paired inventory, lookup, and PATCH updates", async () => {
+    const first = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V3_PAYLOAD),
+    });
+    expect(first.status).toBe(201);
+    const firstBody = WixV3ProductWithInventoryResponseSchema.parse(await first.json());
+    expect(firstBody.inventory.productId).toBe(firstBody.product.id);
+    expect(firstBody.inventory.quantity).toBe(1);
+
+    // Re-POST same handle updates idempotently without duplicating
+    const second = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        ...V3_PAYLOAD,
+        product: { ...V3_PAYLOAD.product, name: "Victorian Hall Chair (Re-synced)" },
+        inventory: { trackQuantity: true, quantity: 4, inStock: true },
+      }),
+    });
+    expect(second.status).toBe(200);
+    const secondBody = WixV3ProductWithInventoryResponseSchema.parse(await second.json());
+    expect(secondBody.product.id).toBe(firstBody.product.id);
+    expect(secondBody.product.name).toBe("Victorian Hall Chair (Re-synced)");
+    expect(secondBody.inventory.quantity).toBe(4);
+
+    // Lookup and PATCH by handle
+    const lookup = await fetch(`${baseUrl}/stores/v3/products/by-handle/slv-1890-chair-001`, {
+      headers: AUTH_HEADERS,
+    });
+    expect(lookup.status).toBe(200);
+    expect(WixV3ProductWithInventoryResponseSchema.parse(await lookup.json()).product.id).toBe(
+      firstBody.product.id,
+    );
+
+    const patched = await fetch(`${baseUrl}/stores/v3/products/by-handle/slv-1890-chair-001`, {
+      method: "PATCH",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        ...V3_PAYLOAD,
+        product: { ...V3_PAYLOAD.product, name: "Victorian Hall Chair (Patched)" },
+      }),
+    });
+    expect(patched.status).toBe(200);
+    expect(WixV3ProductWithInventoryResponseSchema.parse(await patched.json()).product.name).toBe(
+      "Victorian Hall Chair (Patched)",
+    );
+
+    const stateRes = await fetch(`${baseUrl}/__admin/state`);
+    const state = (await stateRes.json()) as {
+      products: unknown[];
+      inventoryItems: unknown[];
+    };
+    expect(state.products).toHaveLength(1);
+    expect(state.inventoryItems).toHaveLength(1);
+  });
+
+  it("supports V1 product create/update/lookup and paired inventoryItems updates", async () => {
+    mockServer.configure({ mode: "V1" });
+
+    const createRes = await fetch(`${baseUrl}/stores/v1/products`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V1_PAYLOAD),
+    });
+    expect(createRes.status).toBe(201);
+    const created = WixV1ProductResponseSchema.parse(await createRes.json());
+
+    const invRes = await fetch(`${baseUrl}/stores/v2/inventoryItems/${created.product.id}`, {
+      method: "PATCH",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        inventoryItem: { trackQuantity: true, quantity: 2, inStock: true },
+      }),
+    });
+    expect(invRes.status).toBe(200);
+    const invBody = WixV1InventoryUpdateResponseSchema.parse(await invRes.json());
+    expect(invBody.inventoryItem.productId).toBe(created.product.id);
+    expect(invBody.inventoryItem.quantity).toBe(2);
+
+    const bySku = await fetch(`${baseUrl}/stores/v1/products/by-sku/SLV-1925-LAMP-002`, {
+      headers: AUTH_HEADERS,
+    });
+    expect(bySku.status).toBe(200);
+    expect(WixV1ProductResponseSchema.parse(await bySku.json()).product.id).toBe(
+      created.product.id,
+    );
+
+    const updateRes = await fetch(`${baseUrl}/stores/v1/products/${created.product.id}`, {
+      method: "PATCH",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        ...V1_PAYLOAD,
+        product: { ...V1_PAYLOAD.product, name: "Art Deco Lamp (Updated)" },
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    expect(WixV1ProductResponseSchema.parse(await updateRes.json()).product.name).toBe(
+      "Art Deco Lamp (Updated)",
+    );
+  });
+
+  it("simulates 429 Too Many Requests for N consecutive requests then recovers cleanly", async () => {
+    const cfgRes = await fetch(`${baseUrl}/__admin/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ throttle429Count: 2, retryAfterSeconds: 2 }),
+    });
+    expect(cfgRes.status).toBe(200);
+
+    const r1 = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V3_PAYLOAD),
+    });
+    expect(r1.status).toBe(429);
+    expect(r1.headers.get("retry-after")).toBe("2");
+
+    const r2 = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V3_PAYLOAD),
+    });
+    expect(r2.status).toBe(429);
+
+    const r3 = await fetch(`${baseUrl}/stores/v3/products/with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V3_PAYLOAD),
+    });
+    expect(r3.status).toBe(201);
+
+    // Admin reset clears products and counters
+    const resetRes = await fetch(`${baseUrl}/__admin/reset`, { method: "POST" });
+    expect(resetRes.status).toBe(200);
+    const resetState = (await resetRes.json()) as { products: unknown[]; requestCount: number };
+    expect(resetState.products).toHaveLength(0);
+    expect(resetState.requestCount).toBe(0);
+  });
+});
