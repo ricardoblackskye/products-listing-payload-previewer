@@ -286,7 +286,7 @@ function readChecked(rootDir, relPath, errors, adrId) {
 }
 
 /**
- * Verify live repository files conform to Accepted ADR invariants (0001-0009).
+ * Verify live repository files conform to Accepted ADR invariants (0001-0010).
  * @param {string} rootDir
  * @returns {{ checksRun: number; errors: string[] }}
  */
@@ -500,6 +500,28 @@ export function checkArchitecturalDrift(rootDir) {
     errors.push(
       '[ADR-0009] apps/dealer-portal/next.config.mjs must declare serverExternalPackages containing "pg"',
     );
+  }
+
+  // ADR-0010: Remote Supabase TLS/RLS and live Wix Stores REST wire-format alignment
+  checksRun += 1;
+  const rlsMigration = readChecked(
+    rootDir,
+    "packages/db/drizzle/0001_enable_rls.sql",
+    errors,
+    "0010",
+  );
+  if (
+    rlsMigration &&
+    (!/ALTER TABLE\s+"public"\."listings"\s+ENABLE ROW LEVEL SECURITY/i.test(rlsMigration) ||
+      !/ALTER TABLE\s+"public"\."sync_events"\s+ENABLE ROW LEVEL SECURITY/i.test(rlsMigration))
+  ) {
+    errors.push(
+      "[ADR-0010] packages/db/drizzle/0001_enable_rls.sql must enable ROW LEVEL SECURITY on listings and sync_events",
+    );
+  }
+  const dbClient = readChecked(rootDir, "packages/db/src/client.ts", errors, "0010");
+  if (dbClient && !dbClient.includes("export function resolvePoolSslConfig")) {
+    errors.push("[ADR-0010] packages/db/src/client.ts must export resolvePoolSslConfig");
   }
 
   return { checksRun, errors };

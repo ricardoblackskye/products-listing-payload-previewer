@@ -205,4 +205,39 @@ describe("PostgreSQL persistence integration (@salvage/db)", () => {
     const syncedListings = await repo.list({ syncStatus: "SYNCED" });
     expect(syncedListings.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("enables Row-Level Security on listings and sync_events via migration 0001 while preserving owner CRUD", async () => {
+    if (!client) {
+      throw new Error("Database client was not initialized.");
+    }
+
+    const rlsResult = await client.pool.query<{ relname: string; relrowsecurity: boolean }>(
+      `SELECT relname, relrowsecurity
+       FROM pg_class
+       WHERE relnamespace = 'public'::regnamespace
+         AND relname IN ('listings', 'sync_events')
+       ORDER BY relname`,
+    );
+
+    expect(rlsResult.rows).toEqual([
+      { relname: "listings", relrowsecurity: true },
+      { relname: "sync_events", relrowsecurity: true },
+    ]);
+
+    const created = await repo.create({
+      sku: `${TEST_SKU_PREFIX}RLS-001`,
+      title: "Victorian Brass Lantern",
+      description: "Verifies table-owner CRUD remains functional with RLS enabled.",
+      price: 185,
+      currency: "USD",
+      dimensions: { width: 10, height: 18, depth: 10, unit: "IN" },
+      conditionGrade: "GOOD",
+      periodEra: "Victorian (1837-1901)",
+      mediaUrls: [],
+      syncStatus: "DRAFT",
+    });
+
+    expect(await repo.findById(created.id)).toEqual(created);
+    expect(await repo.deleteById(created.id)).toBe(true);
+  });
 });
