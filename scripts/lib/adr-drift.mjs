@@ -286,7 +286,7 @@ function readChecked(rootDir, relPath, errors, adrId) {
 }
 
 /**
- * Verify live repository files conform to Accepted ADR invariants (0001-0008).
+ * Verify live repository files conform to Accepted ADR invariants (0001-0009).
  * @param {string} rootDir
  * @returns {{ checksRun: number; errors: string[] }}
  */
@@ -476,6 +476,29 @@ export function checkArchitecturalDrift(rootDir) {
   if (uiVitestCfg && !/environment:\s*["']jsdom["']/.test(uiVitestCfg)) {
     errors.push(
       '[ADR-0008] packages/ui/vitest.config.ts must configure the "jsdom" test environment',
+    );
+  }
+
+  // ADR-0009: Next.js 15 App Router apps with server-side Wix sync orchestration
+  checksRun += 1;
+  const dealerPkgRaw = readChecked(rootDir, "apps/dealer-portal/package.json", errors, "0009");
+  if (dealerPkgRaw) {
+    const dealerPkg = JSON.parse(dealerPkgRaw);
+    for (const dep of ["next", "react", "react-dom"]) {
+      if (
+        typeof dealerPkg.dependencies?.[dep] !== "string" ||
+        !dealerPkg.dependencies[dep].trim()
+      ) {
+        errors.push(
+          `[ADR-0009] apps/dealer-portal/package.json must declare "dependencies.${dep}"`,
+        );
+      }
+    }
+  }
+  const dealerNextCfg = readChecked(rootDir, "apps/dealer-portal/next.config.mjs", errors, "0009");
+  if (dealerNextCfg && !/serverExternalPackages:\s*\[[^\]]*["']pg["']/.test(dealerNextCfg)) {
+    errors.push(
+      '[ADR-0009] apps/dealer-portal/next.config.mjs must declare serverExternalPackages containing "pg"',
     );
   }
 

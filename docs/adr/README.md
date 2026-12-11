@@ -17,7 +17,7 @@ Run `pnpm run check:adr` locally (also enforced in `.github/workflows/ci.yml` an
 1. Sequential numbering with zero gaps or duplicate IDs.
 2. Exact format, valid ISO dates, valid status values, and valid `Superseded by NNNN` references.
 3. Synchronization between numbered ADR files and the index table below.
-4. Live codebase invariants tied to each `Accepted` ADR (`ADR-0001` through `ADR-0008`).
+4. Live codebase invariants tied to each `Accepted` ADR (`ADR-0001` through `ADR-0009`).
 
 ## Decision Index
 
@@ -31,3 +31,4 @@ Run `pnpm run check:adr` locally (also enforced in `.github/workflows/ci.yml` an
 | [0006](./0006-adr-governance-and-automated-drift-guard.md)                     | Rigorous ADR governance and automated architectural drift guard                    | 2026-12-09 | Accepted |
 | [0007](./0007-drizzle-orm-and-postgres-persistence-layer.md)                   | Drizzle ORM + pg persistence layer with versioned SQL migrations                   | 2026-12-10 | Accepted |
 | [0008](./0008-react-19-shared-ui-library-and-rtl-testing.md)                   | React 19 shared UI component library with Vitest jsdom and RTL                     | 2026-12-10 | Accepted |
+| [0009](./0009-nextjs-app-router-dealer-portal-and-sync-orchestration.md)       | Next.js 15 App Router apps with server-side Wix sync orchestration                 | 2026-12-10 | Accepted |

@@ -1,10 +1,10 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDbClient } from "./client.js";
 
 export function resolveMigrationsFolder(): string {
-  return resolve(fileURLToPath(new URL("../drizzle", import.meta.url)));
+  return resolve(dirname(fileURLToPath(import.meta.url)), "..", "drizzle");
 }
 
 export interface RunMigrationsOptions {

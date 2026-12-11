@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -14,7 +14,7 @@ export interface DbClientHandle {
 }
 
 function readDatabaseUrlFromRootEnv(): string | undefined {
-  const repoRoot = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   for (const filename of [".env", ".env.example"]) {
     const filePath = resolve(repoRoot, filename);
     if (!existsSync(filePath)) {
