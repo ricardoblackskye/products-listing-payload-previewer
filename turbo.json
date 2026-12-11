@@ -3,10 +3,13 @@
   "ui": "tui",
   "globalPassThroughEnv": [
     "DATABASE_URL",
+    "DATABASE_SSL_REJECT_UNAUTHORIZED",
     "WIX_API_KEY",
     "WIX_SITE_ID",
     "WIX_ACCOUNT_ID",
     "WIX_API_BASE_URL",
+    "WIX_AUTH_SCHEME",
+    "WIX_WIRE_FORMAT",
     "ALLOW_OUTBOUND_NETWORK"
   ],
   "tasks": {
