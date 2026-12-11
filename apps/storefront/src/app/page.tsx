@@ -64,7 +64,12 @@ export default async function StorefrontCatalogPage({
           </span>
         </div>
 
-        <form method="GET" action="/" className="sf-filter-form">
+        <form
+          key={`${query}::${conditionGrade ?? ""}`}
+          method="GET"
+          action="/"
+          className="sf-filter-form"
+        >
           <div className="sf-field">
             <label htmlFor="catalog-search" className="sf-label">
               Search catalog
@@ -121,9 +126,7 @@ export default async function StorefrontCatalogPage({
         <div role="alert" data-testid="catalog-load-error" className="sf-alert-error">
           Catalog unavailable: {loadError}
         </div>
-      ) : null}
-
-      {listings.length === 0 ? (
+      ) : listings.length === 0 ? (
         <section data-testid="catalog-empty-state" className="sf-empty">
           <h2 className="sf-empty-title">No published pieces match your view</h2>
           <p className="sf-empty-copy">
