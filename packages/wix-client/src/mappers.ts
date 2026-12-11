@@ -10,7 +10,40 @@ import {
   type WixV1CreateProductRequest,
   type WixV1InventoryUpdateRequest,
   type WixV3CreateProductWithInventoryRequest,
+  type WixV3Handle,
 } from "@salvage/types";
+
+export interface WixLiveV3ProductPayload {
+  readonly product: {
+    readonly name: string;
+    readonly productType: "PHYSICAL";
+    readonly slug: WixV3Handle;
+    readonly description: string;
+    readonly visible: boolean;
+    readonly variantsInfo: {
+      readonly variants: readonly [
+        {
+          readonly sku: string;
+          readonly price: {
+            readonly actualPrice: {
+              readonly amount: string;
+            };
+          };
+          readonly inventoryItem: {
+            readonly trackQuantity: boolean;
+            readonly quantity: number;
+            readonly inStock: boolean;
+          };
+        },
+      ];
+    };
+    readonly media: {
+      readonly itemsInfo: {
+        readonly items: readonly WixMediaItem[];
+      };
+    };
+  };
+}
 
 export interface WixUpsertOptions {
   readonly quantity?: number;
@@ -72,6 +105,45 @@ export function mapListingToWixV3Payload(
       inStock: quantity > 0,
     },
   });
+}
+
+export function mapListingToLiveWixV3Payload(
+  listing: WixSyncReadyListing,
+  options?: WixUpsertOptions,
+): WixLiveV3ProductPayload {
+  const canonical = mapListingToWixV3Payload(listing, options);
+
+  return {
+    product: {
+      name: canonical.product.name,
+      productType: "PHYSICAL",
+      slug: canonical.product.handle,
+      description: canonical.product.description,
+      visible: canonical.product.visible,
+      variantsInfo: {
+        variants: [
+          {
+            sku: canonical.product.sku,
+            price: {
+              actualPrice: {
+                amount: canonical.product.price.amount,
+              },
+            },
+            inventoryItem: {
+              trackQuantity: canonical.inventory.trackQuantity,
+              quantity: canonical.inventory.quantity,
+              inStock: canonical.inventory.inStock,
+            },
+          },
+        ],
+      },
+      media: {
+        itemsInfo: {
+          items: canonical.product.media?.items ?? buildMediaItems(listing),
+        },
+      },
+    },
+  };
 }
 
 export function mapListingToWixV1ProductPayload(

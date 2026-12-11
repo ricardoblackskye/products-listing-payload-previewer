@@ -3,7 +3,17 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createWixMockServer, type WixMockServerHandle } from "@salvage/wix-mock";
 import { skuToWixHandle, type Listing } from "@salvage/types";
-import { createWixClient, WixApiError, WixValidationError } from "./index.js";
+import {
+  createWixClient,
+  createWixClientFromEnv,
+  formatAuthorizationHeader,
+  isLiveWixHost,
+  resolveAuthScheme,
+  resolveWireFormat,
+  WixApiError,
+  WixClientError,
+  WixValidationError,
+} from "./index.js";
 
 const EXPECTED_API_KEY = "test-wix-key";
 const EXPECTED_SITE_ID = "site-salvage-1";
@@ -451,5 +461,236 @@ describe("@salvage/wix-client integration against @salvage/wix-mock", () => {
         });
       });
     }
+  });
+
+  it("resolves authScheme and wireFormat helpers and validates env overrides", () => {
+    expect(isLiveWixHost("https://www.wixapis.com")).toBe(true);
+    expect(isLiveWixHost("https://sandbox.wixapis.com")).toBe(true);
+    expect(isLiveWixHost("http://127.0.0.1:4123")).toBe(false);
+
+    expect(resolveAuthScheme("auto", "https://www.wixapis.com")).toBe("api-key");
+    expect(resolveAuthScheme(undefined, "http://127.0.0.1:4123")).toBe("bearer");
+    expect(resolveAuthScheme("api-key", "http://127.0.0.1:4123")).toBe("api-key");
+
+    expect(resolveWireFormat("auto", "https://www.wixapis.com")).toBe("wix-rest");
+    expect(resolveWireFormat(undefined, "http://127.0.0.1:4123")).toBe("canonical");
+    expect(resolveWireFormat("wix-rest", "http://127.0.0.1:4123")).toBe("wix-rest");
+
+    expect(formatAuthorizationHeader("live-key", "api-key")).toBe("live-key");
+    expect(formatAuthorizationHeader("Bearer live-key", "api-key")).toBe("Bearer live-key");
+    expect(formatAuthorizationHeader("live-key", "bearer")).toBe("Bearer live-key");
+    expect(formatAuthorizationHeader("Bearer live-key", "bearer")).toBe("Bearer live-key");
+
+    expect(() =>
+      createWixClientFromEnv({
+        WIX_API_KEY: "live-key",
+        WIX_SITE_ID: EXPECTED_SITE_ID,
+        WIX_ACCOUNT_ID: EXPECTED_ACCOUNT_ID,
+        WIX_AUTH_SCHEME: "invalid-scheme",
+      }),
+    ).toThrow(WixClientError);
+
+    expect(() =>
+      createWixClientFromEnv({
+        WIX_API_KEY: "live-key",
+        WIX_SITE_ID: EXPECTED_SITE_ID,
+        WIX_ACCOUNT_ID: EXPECTED_ACCOUNT_ID,
+        WIX_WIRE_FORMAT: "invalid-format",
+      }),
+    ).toThrow(WixClientError);
+  });
+
+  it("supports wix-rest wireFormat with api-key auth for live V3 detect, create, idempotent PATCH, and 429 retry", async () => {
+    const recordedRequests: Array<{
+      readonly method: string;
+      readonly pathname: string;
+      readonly authorization: string;
+    }> = [];
+
+    const spyFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const headers = new Headers(init?.headers);
+      recordedRequests.push({
+        method: (init?.method ?? "GET").toUpperCase(),
+        pathname: url.pathname,
+        authorization: headers.get("authorization") ?? "",
+      });
+      return globalThis.fetch(input, init);
+    };
+
+    const sleepCalls: number[] = [];
+    const client = createWixClientFromEnv(
+      {
+        WIX_API_KEY: EXPECTED_API_KEY,
+        WIX_SITE_ID: EXPECTED_SITE_ID,
+        WIX_ACCOUNT_ID: EXPECTED_ACCOUNT_ID,
+        WIX_API_BASE_URL: baseUrl,
+        WIX_AUTH_SCHEME: "api-key",
+        WIX_WIRE_FORMAT: "wix-rest",
+      },
+      {
+        fetch: spyFetch,
+        retry: {
+          maxRetries: 3,
+          baseDelayMs: 100,
+          maxDelayMs: 2_000,
+          jitterRatio: 0.25,
+          respectRetryAfter: true,
+          random: () => 0.5,
+          sleep: async (ms) => {
+            sleepCalls.push(ms);
+          },
+        },
+      },
+    );
+
+    await expect(client.detectCatalogVersion()).resolves.toBe("V3");
+    expect(recordedRequests[0]).toEqual({
+      method: "GET",
+      pathname: "/stores/v3/provision/version",
+      authorization: EXPECTED_API_KEY,
+    });
+
+    const first = await client.upsertListing(VALID_LISTING);
+    expect(first.catalogVersion).toBe("V3");
+    expect(first.created).toBe(true);
+    expect(first.httpStatus).toBe(201);
+    expect(first.handle).toBe(skuToWixHandle(VALID_LISTING.sku));
+    expect(first.inventory.quantity).toBe(1);
+    expect(first.inventory.inStock).toBe(true);
+
+    // Idempotent re-sync queries by slug then PATCHes by product ID
+    mock.configure({ throttle429Count: 1, retryAfterSeconds: 1 });
+    const updated = await client.upsertListing(
+      {
+        ...VALID_LISTING,
+        title: "Live V3 Updated Mahogany Chair",
+        price: 1525.75,
+      },
+      { quantity: 4 },
+    );
+    expect(updated.catalogVersion).toBe("V3");
+    expect(updated.created).toBe(false);
+    expect(updated.httpStatus).toBe(200);
+    expect(updated.wixProductId).toBe(first.wixProductId);
+    expect(updated.inventory.quantity).toBe(4);
+    expect(updated.retryCount).toBe(1);
+    expect(sleepCalls).toEqual([1000]);
+
+    const state = mock.getState();
+    expect(state.products).toHaveLength(1);
+    expect(state.inventoryItems).toHaveLength(1);
+    expect(state.products[0]?.name).toBe("Live V3 Updated Mahogany Chair");
+    expect(state.products[0]?.price).toBe(1525.75);
+    expect(state.inventoryItems[0]?.quantity).toBe(4);
+
+    // Verify all requests used raw API key (no Bearer prefix) and live V3 REST paths
+    expect(recordedRequests.every((r) => r.authorization === EXPECTED_API_KEY)).toBe(true);
+    expect(recordedRequests.map((r) => `${r.method} ${r.pathname}`)).toEqual([
+      "GET /stores/v3/provision/version",
+      "POST /stores/v3/products/query",
+      "POST /stores/v3/products-with-inventory",
+      "POST /stores/v3/products/query",
+      "POST /stores/v3/products/query",
+      "PATCH /stores/v3/products/" + encodeURIComponent(first.wixProductId),
+    ]);
+  });
+
+  it("supports wix-rest wireFormat with api-key auth for live V1 create, query, and /product/:id inventory", async () => {
+    mock.configure({ mode: "V1" });
+
+    const recordedRequests: Array<{
+      readonly method: string;
+      readonly pathname: string;
+      readonly authorization: string;
+    }> = [];
+
+    const spyFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const headers = new Headers(init?.headers);
+      recordedRequests.push({
+        method: (init?.method ?? "GET").toUpperCase(),
+        pathname: url.pathname,
+        authorization: headers.get("authorization") ?? "",
+      });
+      return globalThis.fetch(input, init);
+    };
+
+    const client = createWixClient({
+      apiKey: EXPECTED_API_KEY,
+      siteId: EXPECTED_SITE_ID,
+      accountId: EXPECTED_ACCOUNT_ID,
+      baseUrl,
+      authScheme: "api-key",
+      wireFormat: "wix-rest",
+      fetch: spyFetch,
+    });
+
+    const first = await client.upsertListing(VALID_LISTING);
+    expect(first.catalogVersion).toBe("V1");
+    expect(first.created).toBe(true);
+    expect(first.httpStatus).toBe(201);
+    expect(first.inventory.quantity).toBe(1);
+    expect(first.inventory.inStock).toBe(true);
+
+    const updated = await client.upsertListing(
+      {
+        ...VALID_LISTING,
+        title: "Live V1 Updated Mahogany Chair",
+        price: 880,
+      },
+      { quantity: 0 },
+    );
+    expect(updated.catalogVersion).toBe("V1");
+    expect(updated.created).toBe(false);
+    expect(updated.httpStatus).toBe(200);
+    expect(updated.wixProductId).toBe(first.wixProductId);
+    expect(updated.inventory.quantity).toBe(0);
+    expect(updated.inventory.inStock).toBe(false);
+
+    const state = mock.getState();
+    expect(state.products).toHaveLength(1);
+    expect(state.inventoryItems).toHaveLength(1);
+    expect(state.products[0]?.name).toBe("Live V1 Updated Mahogany Chair");
+    expect(state.inventoryItems[0]?.quantity).toBe(0);
+
+    expect(recordedRequests.every((r) => r.authorization === EXPECTED_API_KEY)).toBe(true);
+    expect(recordedRequests.map((r) => `${r.method} ${r.pathname}`)).toEqual([
+      "GET /stores/v3/provision/version",
+      "POST /stores/v1/products/query",
+      "POST /stores/v1/products",
+      `PATCH /stores/v2/inventoryItems/product/${encodeURIComponent(first.wixProductId)}`,
+      "POST /stores/v1/products/query",
+      `PATCH /stores/v1/products/${encodeURIComponent(first.wixProductId)}`,
+      `PATCH /stores/v2/inventoryItems/product/${encodeURIComponent(first.wixProductId)}`,
+    ]);
+  });
+
+  it("falls back to /stores/v1/catalog/version when /stores/v3/provision/version returns 404 in wix-rest mode", async () => {
+    const paths: string[] = [];
+    const customFetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      paths.push(url.pathname);
+      if (url.pathname === "/stores/v3/provision/version") {
+        return new Response(JSON.stringify({ code: "NOT_FOUND", message: "Not found" }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return globalThis.fetch(input, init);
+    };
+
+    const client = createWixClient({
+      apiKey: EXPECTED_API_KEY,
+      siteId: EXPECTED_SITE_ID,
+      accountId: EXPECTED_ACCOUNT_ID,
+      baseUrl,
+      authScheme: "api-key",
+      wireFormat: "wix-rest",
+      fetch: customFetch,
+    });
+
+    await expect(client.detectCatalogVersion()).resolves.toBe("V3");
+    expect(paths).toEqual(["/stores/v3/provision/version", "/stores/v1/catalog/version"]);
   });
 });

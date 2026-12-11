@@ -365,4 +365,215 @@ describe("Wix Mock HTTP server integration (@salvage/wix-mock)", () => {
     expect(Array.isArray(badV1InvBody.details)).toBe(true);
     expect(badV1InvBody.details?.length).toBeGreaterThan(0);
   });
+
+  it("supports live Wix V3 provision version, products-with-inventory, query, and PATCH by ID", async () => {
+    const verV3 = await fetch(`${baseUrl}/stores/v3/provision/version`, { headers: AUTH_HEADERS });
+    expect(verV3.status).toBe(200);
+    expect(WixCatalogVersionResponseSchema.parse(await verV3.json())).toEqual({
+      catalogVersion: "V3_CATALOG",
+    });
+
+    const liveV3Payload = {
+      product: {
+        name: "Salvaged 1895 Paneled Oak Entry Door",
+        productType: "PHYSICAL",
+        slug: "slv-1895-door-001",
+        description: "Architectural salvage solid oak door with original brass hardware.",
+        visible: true,
+        variantsInfo: {
+          variants: [
+            {
+              sku: "SLV-1895-DOOR-001",
+              price: { actualPrice: { amount: "1250.00" } },
+              inventoryItem: { trackQuantity: true, quantity: 1, inStock: true },
+            },
+          ],
+        },
+        media: {
+          itemsInfo: {
+            items: [
+              {
+                url: "https://images.salvagehub.example/door.jpg",
+                altText: "Salvaged 1895 Paneled Oak Entry Door (1)",
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const badLiveV3 = await fetch(`${baseUrl}/stores/v3/products-with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ product: { name: "", productType: "DIGITAL" } }),
+    });
+    expect(badLiveV3.status).toBe(400);
+    expect(((await badLiveV3.json()) as ErrorEnvelope).code).toBe("VALIDATION_ERROR");
+
+    const createdRes = await fetch(`${baseUrl}/stores/v3/products-with-inventory`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(liveV3Payload),
+    });
+    expect(createdRes.status).toBe(201);
+    const createdBody = (await createdRes.json()) as {
+      product: {
+        id: string;
+        name: string;
+        slug: string;
+        visible: boolean;
+        updatedDate: string;
+        variantsInfo: {
+          variants: Array<{
+            id: string;
+            sku: string;
+            price: { actualPrice: { amount: string } };
+            inventoryItem: {
+              id: string;
+              productId: string;
+              trackQuantity: boolean;
+              quantity: number;
+              inStock: boolean;
+            };
+          }>;
+        };
+      };
+    };
+    expect(createdBody.product.id).toMatch(/^wix-v3-prod-/);
+    expect(createdBody.product.slug).toBe("slv-1895-door-001");
+    expect(createdBody.product.variantsInfo.variants[0]?.sku).toBe("SLV-1895-DOOR-001");
+    expect(createdBody.product.variantsInfo.variants[0]?.price.actualPrice.amount).toBe("1250.00");
+    expect(createdBody.product.variantsInfo.variants[0]?.inventoryItem.quantity).toBe(1);
+
+    // Query by slug ($eq and direct) and by SKU
+    const queryBySlug = await fetch(`${baseUrl}/stores/v3/products/query`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ query: { filter: { slug: { $eq: "slv-1895-door-001" } } } }),
+    });
+    expect(queryBySlug.status).toBe(200);
+    const slugQueryBody = (await queryBySlug.json()) as { products: Array<{ id: string }> };
+    expect(slugQueryBody.products).toHaveLength(1);
+    expect(slugQueryBody.products[0]?.id).toBe(createdBody.product.id);
+
+    const queryBySku = await fetch(`${baseUrl}/stores/v3/products/query`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        query: { filter: { "variantsInfo.variants.sku": "SLV-1895-DOOR-001" } },
+      }),
+    });
+    expect(queryBySku.status).toBe(200);
+    const skuQueryBody = (await queryBySku.json()) as { products: Array<{ id: string }> };
+    expect(skuQueryBody.products).toHaveLength(1);
+    expect(skuQueryBody.products[0]?.id).toBe(createdBody.product.id);
+
+    const queryMissing = await fetch(`${baseUrl}/stores/v3/products/query`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ query: { filter: { slug: "non-existent-slug" } } }),
+    });
+    expect(queryMissing.status).toBe(200);
+    expect(await queryMissing.json()).toEqual({ products: [] });
+
+    // PATCH by productId
+    const patchRes = await fetch(`${baseUrl}/stores/v3/products/${createdBody.product.id}`, {
+      method: "PATCH",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({
+        product: {
+          ...liveV3Payload.product,
+          name: "Salvaged 1895 Oak Door (Patched)",
+          variantsInfo: {
+            variants: [
+              {
+                sku: "SLV-1895-DOOR-001",
+                price: { actualPrice: { amount: "1395.50" } },
+                inventoryItem: { trackQuantity: true, quantity: 3, inStock: true },
+              },
+            ],
+          },
+        },
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchedBody = (await patchRes.json()) as typeof createdBody;
+    expect(patchedBody.product.id).toBe(createdBody.product.id);
+    expect(patchedBody.product.name).toBe("Salvaged 1895 Oak Door (Patched)");
+    expect(patchedBody.product.variantsInfo.variants[0]?.price.actualPrice.amount).toBe("1395.50");
+    expect(patchedBody.product.variantsInfo.variants[0]?.inventoryItem.quantity).toBe(3);
+
+    const patchMissing = await fetch(`${baseUrl}/stores/v3/products/wix-v3-prod-missing`, {
+      method: "PATCH",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(liveV3Payload),
+    });
+    expect(patchMissing.status).toBe(404);
+    expect(((await patchMissing.json()) as ErrorEnvelope).code).toBe("PRODUCT_NOT_FOUND");
+  });
+
+  it("supports live Wix V1 provision version, products query, and /product/:id inventoryItems PATCH", async () => {
+    mockServer.configure({ mode: "V1" });
+
+    const verV1 = await fetch(`${baseUrl}/stores/v3/provision/version`, { headers: AUTH_HEADERS });
+    expect(verV1.status).toBe(200);
+    expect(WixCatalogVersionResponseSchema.parse(await verV1.json())).toEqual({
+      catalogVersion: "V1_CATALOG",
+    });
+
+    // V3 live endpoints return 403 in V1 mode
+    const liveV3InV1 = await fetch(`${baseUrl}/stores/v3/products/query`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ query: {} }),
+    });
+    expect(liveV3InV1.status).toBe(403);
+    expect(((await liveV3InV1.json()) as ErrorEnvelope).code).toBe("CATALOG_VERSION_MISMATCH");
+
+    const createRes = await fetch(`${baseUrl}/stores/v1/products`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify(V1_PAYLOAD),
+    });
+    expect(createRes.status).toBe(201);
+    const created = WixV1ProductResponseSchema.parse(await createRes.json());
+
+    // Query with JSON-stringified filter
+    const queryStrRes = await fetch(`${baseUrl}/stores/v1/products/query`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ query: { filter: JSON.stringify({ sku: "SLV-1925-LAMP-002" }) } }),
+    });
+    expect(queryStrRes.status).toBe(200);
+    const queryStrBody = (await queryStrRes.json()) as {
+      products: Array<{ id: string; sku: string }>;
+    };
+    expect(queryStrBody.products).toHaveLength(1);
+    expect(queryStrBody.products[0]?.id).toBe(created.product.id);
+
+    // Query with object $eq filter and missing SKU
+    const queryMissingRes = await fetch(`${baseUrl}/stores/v1/products/query`, {
+      method: "POST",
+      headers: AUTH_HEADERS,
+      body: JSON.stringify({ query: { filter: { sku: { $eq: "NO-SUCH-SKU" } } } }),
+    });
+    expect(queryMissingRes.status).toBe(200);
+    expect(await queryMissingRes.json()).toEqual({ products: [] });
+
+    // Inventory update via /stores/v2/inventoryItems/product/:productId
+    const invRes = await fetch(
+      `${baseUrl}/stores/v2/inventoryItems/product/${created.product.id}`,
+      {
+        method: "PATCH",
+        headers: AUTH_HEADERS,
+        body: JSON.stringify({
+          inventoryItem: { trackQuantity: true, quantity: 5, inStock: true },
+        }),
+      },
+    );
+    expect(invRes.status).toBe(200);
+    const invBody = WixV1InventoryUpdateResponseSchema.parse(await invRes.json());
+    expect(invBody.inventoryItem.productId).toBe(created.product.id);
+    expect(invBody.inventoryItem.quantity).toBe(5);
+  });
 });

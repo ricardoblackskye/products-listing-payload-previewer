@@ -2,6 +2,7 @@ import {
   WixCatalogVersionResponseSchema,
   WixV1InventoryUpdateResponseSchema,
   WixV1ProductResponseSchema,
+  WixV3HandleSchema,
   WixV3ProductWithInventoryResponseSchema,
   skuToWixHandle,
   type WixCatalogMode,
@@ -11,6 +12,7 @@ import {
   type WixV1InventoryUpdateResponse,
   type WixV1ProductResponse,
   type WixV3CreateProductWithInventoryRequest,
+  type WixV3Handle,
   type WixV3ProductWithInventoryResponse,
 } from "@salvage/types";
 
@@ -51,6 +53,91 @@ export interface StoredWixInventory {
   readonly trackQuantity: boolean;
   readonly quantity: number;
   readonly inStock: boolean;
+}
+
+export interface WixMockLiveV3InventoryInput {
+  readonly trackQuantity?: boolean;
+  readonly quantity?: number;
+  readonly inStock?: boolean;
+}
+
+export interface WixMockLiveV3ProductRequest {
+  readonly product: {
+    readonly name: string;
+    readonly productType: "PHYSICAL";
+    readonly slug?: string;
+    readonly description?: string;
+    readonly visible?: boolean;
+    readonly variantsInfo: {
+      readonly variants: readonly [
+        {
+          readonly sku: string;
+          readonly price: {
+            readonly actualPrice: {
+              readonly amount: string;
+              readonly currency?: string;
+            };
+          };
+          readonly inventoryItem?: WixMockLiveV3InventoryInput;
+        },
+        ...Array<{
+          readonly sku: string;
+          readonly price: {
+            readonly actualPrice: {
+              readonly amount: string;
+              readonly currency?: string;
+            };
+          };
+          readonly inventoryItem?: WixMockLiveV3InventoryInput;
+        }>,
+      ];
+    };
+    readonly media?: {
+      readonly itemsInfo?: {
+        readonly items?: ReadonlyArray<{ readonly url: string; readonly altText?: string }>;
+      };
+    };
+  };
+}
+
+export interface WixMockLiveV3Product {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: WixV3Handle;
+  readonly visible: boolean;
+  readonly updatedDate: string;
+  readonly variantsInfo: {
+    readonly variants: readonly [
+      {
+        readonly id: string;
+        readonly sku: string;
+        readonly price: {
+          readonly actualPrice: {
+            readonly amount: string;
+          };
+        };
+        readonly inventoryItem: {
+          readonly id: string;
+          readonly productId: string;
+          readonly trackQuantity: boolean;
+          readonly quantity: number;
+          readonly inStock: boolean;
+        };
+      },
+    ];
+  };
+}
+
+export interface WixMockLiveV3ProductResponse {
+  readonly product: WixMockLiveV3Product;
+}
+
+export interface WixMockLiveV3QueryResponse {
+  readonly products: readonly WixMockLiveV3Product[];
+}
+
+export interface WixMockLiveV1QueryResponse {
+  readonly products: readonly WixV1ProductResponse["product"][];
 }
 
 export interface WixMockStateSnapshot {
@@ -234,6 +321,89 @@ export class WixMockStore {
     return updated.response;
   }
 
+  upsertLiveV3ProductWithInventory(request: WixMockLiveV3ProductRequest): {
+    readonly created: boolean;
+    readonly response: WixMockLiveV3ProductResponse;
+  } {
+    const primaryVariant = request.product.variantsInfo.variants[0];
+    const resolvedHandle = this.resolveLiveV3Handle(request.product.slug, primaryVariant.sku);
+    const existingId =
+      this.productIdByHandle.get(resolvedHandle) ?? this.productIdBySku.get(primaryVariant.sku);
+    const existingProduct = existingId ? this.productsById.get(existingId) : undefined;
+    const productId = existingId ?? this.nextId("wix-v3-prod");
+
+    const saved = this.saveLiveV3Product(productId, resolvedHandle, request, existingProduct);
+    return {
+      created: existingId === undefined,
+      response: { product: saved },
+    };
+  }
+
+  updateLiveV3Product(
+    productId: string,
+    request: WixMockLiveV3ProductRequest,
+  ): WixMockLiveV3ProductResponse | null {
+    const existing = this.productsById.get(productId);
+    if (!existing) {
+      return null;
+    }
+
+    const primaryVariant = request.product.variantsInfo.variants[0];
+    const resolvedHandle = this.resolveLiveV3Handle(
+      request.product.slug ?? existing.handle,
+      primaryVariant.sku,
+    );
+    const saved = this.saveLiveV3Product(productId, resolvedHandle, request, existing);
+    return { product: saved };
+  }
+
+  queryLiveV3Products(filter?: {
+    readonly slug?: string;
+    readonly sku?: string;
+    readonly limit?: number;
+  }): WixMockLiveV3QueryResponse {
+    const candidates: StoredWixProduct[] = [];
+
+    if (filter?.slug) {
+      const productId = this.productIdByHandle.get(filter.slug);
+      const product = productId ? this.productsById.get(productId) : undefined;
+      if (product) {
+        candidates.push(product);
+      }
+    } else if (filter?.sku) {
+      const productId = this.productIdBySku.get(filter.sku);
+      const product = productId ? this.productsById.get(productId) : undefined;
+      if (product) {
+        candidates.push(product);
+      }
+    } else {
+      candidates.push(...this.productsById.values());
+    }
+
+    const products: WixMockLiveV3Product[] = [];
+    for (const product of candidates) {
+      if (product.catalogVersion !== "V3") {
+        continue;
+      }
+      if (filter?.slug && product.handle !== filter.slug) {
+        continue;
+      }
+      if (filter?.sku && product.sku !== filter.sku) {
+        continue;
+      }
+      const inventory = this.inventoryByProductId.get(product.id);
+      if (!inventory) {
+        continue;
+      }
+      products.push(this.toLiveV3Product(product, inventory));
+      if (filter?.limit !== undefined && products.length >= filter.limit) {
+        break;
+      }
+    }
+
+    return { products };
+  }
+
   createOrUpdateV1Product(request: WixV1CreateProductRequest): {
     readonly created: boolean;
     readonly response: WixV1ProductResponse;
@@ -272,6 +442,39 @@ export class WixMockStore {
     }
     const product = this.productsById.get(productId);
     return product ? this.toV1ProductResponse(product) : null;
+  }
+
+  queryV1Products(filter?: {
+    readonly sku?: string;
+    readonly limit?: number;
+  }): WixMockLiveV1QueryResponse {
+    const candidates: StoredWixProduct[] = [];
+
+    if (filter?.sku) {
+      const productId = this.productIdBySku.get(filter.sku);
+      const product = productId ? this.productsById.get(productId) : undefined;
+      if (product) {
+        candidates.push(product);
+      }
+    } else {
+      candidates.push(...this.productsById.values());
+    }
+
+    const products: WixV1ProductResponse["product"][] = [];
+    for (const product of candidates) {
+      if (product.catalogVersion !== "V1") {
+        continue;
+      }
+      if (filter?.sku && product.sku !== filter.sku) {
+        continue;
+      }
+      products.push(this.toV1ProductResponse(product).product);
+      if (filter?.limit !== undefined && products.length >= filter.limit) {
+        break;
+      }
+    }
+
+    return { products };
   }
 
   updateV1Product(
@@ -344,6 +547,102 @@ export class WixMockStore {
       requestCount: this.requestCount,
       products: [...this.productsById.values()],
       inventoryItems: [...this.inventoryByProductId.values()],
+    };
+  }
+
+  private resolveLiveV3Handle(slug: string | undefined, sku: string): WixV3Handle {
+    if (slug !== undefined) {
+      const parsedSlug = WixV3HandleSchema.safeParse(slug);
+      if (parsedSlug.success) {
+        return parsedSlug.data;
+      }
+    }
+    return skuToWixHandle(sku);
+  }
+
+  private saveLiveV3Product(
+    productId: string,
+    handle: WixV3Handle,
+    request: WixMockLiveV3ProductRequest,
+    existingProduct?: StoredWixProduct,
+  ): WixMockLiveV3Product {
+    const primaryVariant = request.product.variantsInfo.variants[0];
+    const existingInventory = this.inventoryByProductId.get(productId);
+    const inventoryId = existingInventory?.id ?? this.nextId("wix-v3-inv");
+    const now = new Date().toISOString();
+
+    const storedProduct: StoredWixProduct = {
+      id: productId,
+      catalogVersion: "V3",
+      name: request.product.name.trim(),
+      handle,
+      sku: primaryVariant.sku.trim(),
+      description: (request.product.description ?? existingProduct?.description ?? "").trim(),
+      price: Number(primaryVariant.price.actualPrice.amount),
+      currency:
+        primaryVariant.price.actualPrice.currency?.trim() ?? existingProduct?.currency ?? "USD",
+      visible: request.product.visible ?? existingProduct?.visible ?? true,
+      updatedAt: now,
+    };
+
+    const incomingInv = primaryVariant.inventoryItem;
+    const quantity = incomingInv?.quantity ?? existingInventory?.quantity ?? 1;
+    const trackQuantity = incomingInv?.trackQuantity ?? existingInventory?.trackQuantity ?? true;
+    const inStock = incomingInv?.inStock ?? quantity > 0;
+
+    const storedInventory: StoredWixInventory = {
+      id: inventoryId,
+      productId,
+      trackQuantity,
+      quantity,
+      inStock,
+    };
+
+    if (existingProduct && existingProduct.sku !== storedProduct.sku) {
+      this.productIdBySku.delete(existingProduct.sku);
+    }
+    if (existingProduct && existingProduct.handle !== storedProduct.handle) {
+      this.productIdByHandle.delete(existingProduct.handle);
+    }
+
+    this.productsById.set(productId, storedProduct);
+    this.productIdByHandle.set(storedProduct.handle, productId);
+    this.productIdBySku.set(storedProduct.sku, productId);
+    this.inventoryByProductId.set(productId, storedInventory);
+
+    return this.toLiveV3Product(storedProduct, storedInventory);
+  }
+
+  private toLiveV3Product(
+    product: StoredWixProduct,
+    inventory: StoredWixInventory,
+  ): WixMockLiveV3Product {
+    return {
+      id: product.id,
+      name: product.name,
+      slug: WixV3HandleSchema.parse(product.handle),
+      visible: product.visible,
+      updatedDate: product.updatedAt,
+      variantsInfo: {
+        variants: [
+          {
+            id: `${product.id}-var-1`,
+            sku: product.sku,
+            price: {
+              actualPrice: {
+                amount: product.price.toFixed(2),
+              },
+            },
+            inventoryItem: {
+              id: inventory.id,
+              productId: product.id,
+              trackQuantity: inventory.trackQuantity,
+              quantity: inventory.quantity,
+              inStock: inventory.inStock,
+            },
+          },
+        ],
+      },
     };
   }
 
