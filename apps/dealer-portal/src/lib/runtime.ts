@@ -60,6 +60,40 @@ function parseEnvEntries(content: string): Record<string, string> {
   return entries;
 }
 
+function resolveMonorepoRoot(): string {
+  let current = process.cwd();
+  let firstEnvDir: string | undefined;
+
+  for (let depth = 0; depth <= 6; depth += 1) {
+    if (existsSync(resolve(current, "pnpm-workspace.yaml"))) {
+      return current;
+    }
+
+    if (
+      firstEnvDir === undefined &&
+      (existsSync(resolve(current, ".env.local")) || existsSync(resolve(current, ".env")))
+    ) {
+      firstEnvDir = current;
+    }
+
+    const parent = dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+
+  if (firstEnvDir !== undefined) {
+    return firstEnvDir;
+  }
+
+  try {
+    return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  } catch {
+    return process.cwd();
+  }
+}
+
 /**
  * Resolves Wix runtime environment variables for the dealer portal, filling any
  * unset WIX_* keys from monorepo root `.env.local` then `.env` outside test runs.
@@ -81,7 +115,7 @@ export function resolveWixRuntimeEnv(
     return resolved;
   }
 
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  const repoRoot = resolveMonorepoRoot();
   for (const filename of [".env.local", ".env"]) {
     const envPath = resolve(repoRoot, filename);
     if (!existsSync(envPath)) {
