@@ -3,6 +3,7 @@ import {
   WixCatalogVersionResponseSchema,
   WixV1InventoryUpdateResponseSchema,
   WixV1ProductResponseSchema,
+  WixV3HandleSchema,
   WixV3ProductWithInventoryResponseSchema,
   skuToWixHandle,
   validateForWixSync,
@@ -15,9 +16,11 @@ import {
 import { WixApiError, WixClientError, WixNetworkError, WixValidationError } from "./errors.js";
 import {
   mapCatalogVersionCodeToMode,
+  mapListingToLiveWixV3Payload,
   mapListingToWixV1InventoryPayload,
   mapListingToWixV1ProductPayload,
   mapListingToWixV3Payload,
+  type WixLiveV3ProductPayload,
   type WixUpsertOptions,
 } from "./mappers.js";
 import {
@@ -30,11 +33,19 @@ import {
 export const DEFAULT_WIX_API_BASE_URL = "https://www.wixapis.com";
 export const DEFAULT_WIX_REQUEST_TIMEOUT_MS = 15_000;
 
+export type WixAuthScheme = "auto" | "api-key" | "bearer";
+export type WixWireFormat = "auto" | "canonical" | "wix-rest";
+
+const VALID_AUTH_SCHEMES: readonly WixAuthScheme[] = ["auto", "api-key", "bearer"];
+const VALID_WIRE_FORMATS: readonly WixWireFormat[] = ["auto", "canonical", "wix-rest"];
+
 export interface WixClientConfig {
   readonly apiKey: string;
   readonly siteId: string;
   readonly accountId: string;
   readonly baseUrl?: string;
+  readonly authScheme?: WixAuthScheme;
+  readonly wireFormat?: WixWireFormat;
   readonly timeoutMs?: number;
   readonly retry?: WixRetryConfig;
   readonly fetch?: typeof globalThis.fetch;
@@ -104,8 +115,158 @@ function normalizeBaseUrl(rawBaseUrl: string | undefined): string {
   return parsed.toString().replace(/\/+$/, "");
 }
 
-function formatAuthorizationHeader(apiKey: string): string {
+export function isLiveWixHost(baseUrl: string): boolean {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    return hostname === "www.wixapis.com" || hostname.endsWith(".wixapis.com");
+  } catch {
+    return false;
+  }
+}
+
+export function resolveAuthScheme(
+  scheme: WixAuthScheme | undefined,
+  baseUrl: string,
+): "api-key" | "bearer" {
+  if (scheme === "api-key" || scheme === "bearer") {
+    return scheme;
+  }
+  return isLiveWixHost(baseUrl) ? "api-key" : "bearer";
+}
+
+export function formatAuthorizationHeader(
+  apiKey: string,
+  scheme: "api-key" | "bearer" = "bearer",
+): string {
+  if (scheme === "api-key") {
+    return apiKey;
+  }
   return /^Bearer\s+/i.test(apiKey) ? apiKey : `Bearer ${apiKey}`;
+}
+
+export function resolveWireFormat(
+  format: WixWireFormat | undefined,
+  baseUrl: string,
+): "canonical" | "wix-rest" {
+  if (format === "canonical" || format === "wix-rest") {
+    return format;
+  }
+  return isLiveWixHost(baseUrl) ? "wix-rest" : "canonical";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function extractFirstQueriedProductId(data: unknown): string | null {
+  if (!isRecord(data)) {
+    throw new WixClientError("Invalid Wix product query response: expected a JSON object");
+  }
+  if (data.products === undefined) {
+    return null;
+  }
+  if (!Array.isArray(data.products)) {
+    throw new WixClientError("Invalid Wix product query response: products must be an array");
+  }
+  const first = data.products[0];
+  if (!isRecord(first)) {
+    return null;
+  }
+  return typeof first.id === "string" && first.id.trim().length > 0 ? first.id.trim() : null;
+}
+
+function parseLiveWixV3ProductResponse(
+  data: unknown,
+  fallbackPayload: WixLiveV3ProductPayload,
+  fallbackSku: string,
+): WixV3ProductWithInventoryResponse {
+  if (!isRecord(data) || !isRecord(data.product)) {
+    throw new WixClientError("Invalid live Wix V3 response: missing product object");
+  }
+
+  const rawProduct = data.product;
+  const rawId = rawProduct.id;
+  if (typeof rawId !== "string" || rawId.trim().length === 0) {
+    throw new WixClientError("Invalid live Wix V3 response: product.id must be a non-empty string");
+  }
+  const productId = rawId.trim();
+
+  const fallbackVariant = fallbackPayload.product.variantsInfo.variants[0];
+  const rawVariantsInfo = isRecord(rawProduct.variantsInfo) ? rawProduct.variantsInfo : undefined;
+  const rawVariants =
+    rawVariantsInfo && Array.isArray(rawVariantsInfo.variants)
+      ? rawVariantsInfo.variants
+      : undefined;
+  const firstVariant = rawVariants && isRecord(rawVariants[0]) ? rawVariants[0] : undefined;
+  const rawInv =
+    firstVariant && isRecord(firstVariant.inventoryItem) ? firstVariant.inventoryItem : undefined;
+
+  const slugParse = WixV3HandleSchema.safeParse(rawProduct.slug);
+  const handle = slugParse.success ? slugParse.data : fallbackPayload.product.slug;
+
+  const name =
+    typeof rawProduct.name === "string" && rawProduct.name.trim().length > 0
+      ? rawProduct.name.trim()
+      : fallbackPayload.product.name;
+
+  const sku =
+    firstVariant && typeof firstVariant.sku === "string" && firstVariant.sku.trim().length > 0
+      ? firstVariant.sku.trim()
+      : fallbackSku;
+
+  const visible =
+    typeof rawProduct.visible === "boolean" ? rawProduct.visible : fallbackPayload.product.visible;
+
+  const updatedDate =
+    typeof rawProduct.updatedDate === "string" && rawProduct.updatedDate.trim().length > 0
+      ? rawProduct.updatedDate.trim()
+      : undefined;
+
+  const quantity =
+    rawInv &&
+    typeof rawInv.quantity === "number" &&
+    Number.isInteger(rawInv.quantity) &&
+    rawInv.quantity >= 0
+      ? rawInv.quantity
+      : fallbackVariant.inventoryItem.quantity;
+
+  const trackQuantity =
+    rawInv && typeof rawInv.trackQuantity === "boolean"
+      ? rawInv.trackQuantity
+      : fallbackVariant.inventoryItem.trackQuantity;
+
+  const inStock =
+    rawInv && typeof rawInv.inStock === "boolean"
+      ? rawInv.inStock
+      : fallbackVariant.inventoryItem.inStock;
+
+  const inventoryId =
+    rawInv && typeof rawInv.id === "string" && rawInv.id.trim().length > 0
+      ? rawInv.id.trim()
+      : `${productId}-inv`;
+
+  const inventoryProductId =
+    rawInv && typeof rawInv.productId === "string" && rawInv.productId.trim().length > 0
+      ? rawInv.productId.trim()
+      : productId;
+
+  return WixV3ProductWithInventoryResponseSchema.parse({
+    product: {
+      id: productId,
+      name,
+      handle,
+      sku,
+      visible,
+      ...(updatedDate !== undefined ? { updatedDate } : {}),
+    },
+    inventory: {
+      id: inventoryId,
+      productId: inventoryProductId,
+      trackQuantity,
+      quantity,
+      inStock,
+    },
+  });
 }
 
 function parseResponseBody(rawText: string): unknown {
@@ -157,6 +318,20 @@ export function createWixClient(config: WixClientConfig): WixClient {
   const accountId = requireNonEmptyCredential(config.accountId, "accountId");
   const normalizedBaseUrl = normalizeBaseUrl(config.baseUrl);
 
+  if (config.authScheme !== undefined && !VALID_AUTH_SCHEMES.includes(config.authScheme)) {
+    throw new WixClientError(
+      `Invalid Wix client authScheme "${String(config.authScheme)}": expected auto, api-key, or bearer`,
+    );
+  }
+  if (config.wireFormat !== undefined && !VALID_WIRE_FORMATS.includes(config.wireFormat)) {
+    throw new WixClientError(
+      `Invalid Wix client wireFormat "${String(config.wireFormat)}": expected auto, canonical, or wix-rest`,
+    );
+  }
+
+  const resolvedAuthScheme = resolveAuthScheme(config.authScheme, normalizedBaseUrl);
+  const resolvedWireFormat = resolveWireFormat(config.wireFormat, normalizedBaseUrl);
+
   const timeoutMs = config.timeoutMs ?? DEFAULT_WIX_REQUEST_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
     throw new WixClientError("Wix client timeoutMs must be a finite non-negative number");
@@ -169,7 +344,7 @@ export function createWixClient(config: WixClientConfig): WixClient {
 
   const catalogVersionCache = config.catalogVersionCache ?? new Map<string, WixCatalogMode>();
   const cacheKey = `${normalizedBaseUrl}::${siteId}`;
-  const authorizationHeader = formatAuthorizationHeader(apiKey);
+  const authorizationHeader = formatAuthorizationHeader(apiKey, resolvedAuthScheme);
 
   async function requestJson(
     method: string,
@@ -285,7 +460,19 @@ export function createWixClient(config: WixClientConfig): WixClient {
       }
     }
 
-    const res = await requestJson("GET", "/stores/v1/catalog/version");
+    let res: RequestJsonResponse;
+    if (resolvedWireFormat === "wix-rest") {
+      const provisionRes = await requestJson("GET", "/stores/v3/provision/version", {
+        allowedStatuses: [404],
+      });
+      res =
+        provisionRes.status === 404
+          ? await requestJson("GET", "/stores/v1/catalog/version")
+          : provisionRes;
+    } else {
+      res = await requestJson("GET", "/stores/v1/catalog/version");
+    }
+
     const parsed = WixCatalogVersionResponseSchema.parse(res.data);
     const mode = mapCatalogVersionCodeToMode(parsed.catalogVersion);
     catalogVersionCache.set(cacheKey, mode);
@@ -308,6 +495,57 @@ export function createWixClient(config: WixClientConfig): WixClient {
     const mode = await detectCatalogVersion();
 
     if (mode === "V3") {
+      if (resolvedWireFormat === "wix-rest") {
+        const handle = skuToWixHandle(preflight.data.sku);
+        const livePayload = mapListingToLiveWixV3Payload(preflight.data, options);
+        const queryRes = await requestJson("POST", "/stores/v3/products/query", {
+          body: {
+            query: {
+              filter: { slug: handle },
+              cursorPaging: { limit: 1 },
+            },
+          },
+        });
+
+        let totalRetries = queryRes.retryCount;
+        const existingId = extractFirstQueriedProductId(queryRes.data);
+        let writeRes: RequestJsonResponse;
+        let created: boolean;
+
+        if (existingId) {
+          writeRes = await requestJson(
+            "PATCH",
+            `/stores/v3/products/${encodeURIComponent(existingId)}`,
+            { body: livePayload },
+          );
+          created = false;
+        } else {
+          writeRes = await requestJson("POST", "/stores/v3/products-with-inventory", {
+            body: livePayload,
+          });
+          created = writeRes.status === 201 || writeRes.status === 200;
+        }
+
+        totalRetries += writeRes.retryCount;
+        const parsed = parseLiveWixV3ProductResponse(
+          writeRes.data,
+          livePayload,
+          preflight.data.sku,
+        );
+
+        return {
+          catalogVersion: "V3",
+          created,
+          wixProductId: parsed.product.id,
+          handle: parsed.product.handle,
+          sku: parsed.product.sku,
+          httpStatus: writeRes.status,
+          retryCount: totalRetries,
+          product: parsed.product,
+          inventory: parsed.inventory,
+        };
+      }
+
       const payload = mapListingToWixV3Payload(preflight.data, options);
       const postRes = await requestJson("POST", "/stores/v3/products/with-inventory", {
         body: payload,
@@ -347,6 +585,70 @@ export function createWixClient(config: WixClientConfig): WixClient {
 
     const productPayload = mapListingToWixV1ProductPayload(preflight.data, options);
     const inventoryPayload = mapListingToWixV1InventoryPayload(options);
+
+    if (resolvedWireFormat === "wix-rest") {
+      const queryRes = await requestJson("POST", "/stores/v1/products/query", {
+        body: {
+          query: {
+            filter: JSON.stringify({ sku: preflight.data.sku }),
+          },
+        },
+      });
+      let totalRetries = queryRes.retryCount;
+      const existingId = extractFirstQueriedProductId(queryRes.data);
+
+      let writeRes: RequestJsonResponse;
+      let created: boolean;
+
+      if (existingId) {
+        writeRes = await requestJson(
+          "PATCH",
+          `/stores/v1/products/${encodeURIComponent(existingId)}`,
+          {
+            body: productPayload,
+          },
+        );
+        created = false;
+      } else {
+        writeRes = await requestJson("POST", "/stores/v1/products", {
+          body: productPayload,
+        });
+        created = writeRes.status === 201 || writeRes.status === 200;
+      }
+
+      totalRetries += writeRes.retryCount;
+      const productResponse = WixV1ProductResponseSchema.parse(writeRes.data);
+
+      const inventoryRes = await requestJson(
+        "PATCH",
+        `/stores/v2/inventoryItems/product/${encodeURIComponent(productResponse.product.id)}`,
+        { body: inventoryPayload },
+      );
+      totalRetries += inventoryRes.retryCount;
+
+      const isEmptyBody =
+        inventoryRes.data === null ||
+        (isRecord(inventoryRes.data) && Object.keys(inventoryRes.data).length === 0);
+      const inventoryItem = isEmptyBody
+        ? {
+            id: `${productResponse.product.id}-inv`,
+            productId: productResponse.product.id,
+            ...inventoryPayload.inventoryItem,
+          }
+        : WixV1InventoryUpdateResponseSchema.parse(inventoryRes.data).inventoryItem;
+
+      return {
+        catalogVersion: "V1",
+        created,
+        wixProductId: productResponse.product.id,
+        handle: skuToWixHandle(preflight.data.sku),
+        sku: productResponse.product.sku,
+        httpStatus: writeRes.status,
+        retryCount: totalRetries,
+        product: productResponse.product,
+        inventory: inventoryItem,
+      };
+    }
 
     const lookupRes = await requestJson(
       "GET",
@@ -414,11 +716,35 @@ export function createWixClientFromEnv(
     overrides.baseUrl ??
     (envBaseUrl && envBaseUrl.length > 0 ? envBaseUrl : DEFAULT_WIX_API_BASE_URL);
 
+  const rawAuthScheme = env.WIX_AUTH_SCHEME?.trim();
+  let authScheme = overrides.authScheme;
+  if (authScheme === undefined && rawAuthScheme && rawAuthScheme.length > 0) {
+    if (!VALID_AUTH_SCHEMES.includes(rawAuthScheme as WixAuthScheme)) {
+      throw new WixClientError(
+        `Invalid WIX_AUTH_SCHEME "${rawAuthScheme}": expected auto, api-key, or bearer`,
+      );
+    }
+    authScheme = rawAuthScheme as WixAuthScheme;
+  }
+
+  const rawWireFormat = env.WIX_WIRE_FORMAT?.trim();
+  let wireFormat = overrides.wireFormat;
+  if (wireFormat === undefined && rawWireFormat && rawWireFormat.length > 0) {
+    if (!VALID_WIRE_FORMATS.includes(rawWireFormat as WixWireFormat)) {
+      throw new WixClientError(
+        `Invalid WIX_WIRE_FORMAT "${rawWireFormat}": expected auto, canonical, or wix-rest`,
+      );
+    }
+    wireFormat = rawWireFormat as WixWireFormat;
+  }
+
   return createWixClient({
     ...overrides,
     apiKey: overrides.apiKey ?? env.WIX_API_KEY ?? "",
     siteId: overrides.siteId ?? env.WIX_SITE_ID ?? "",
     accountId: overrides.accountId ?? env.WIX_ACCOUNT_ID ?? "",
     baseUrl,
+    ...(authScheme !== undefined ? { authScheme } : {}),
+    ...(wireFormat !== undefined ? { wireFormat } : {}),
   });
 }

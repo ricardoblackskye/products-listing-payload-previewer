@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WixSyncReadyListing } from "@salvage/types";
 import {
   mapCatalogVersionCodeToMode,
+  mapListingToLiveWixV3Payload,
   mapListingToWixV1InventoryPayload,
   mapListingToWixV1ProductPayload,
   mapListingToWixV3Payload,
@@ -170,7 +171,69 @@ describe("wix payload mappers", () => {
 
     expectZodError(() => mapListingToWixV3Payload(BASE_LISTING, { quantity: -1 }));
     expectZodError(() => mapListingToWixV3Payload(BASE_LISTING, { quantity: 1.5 }));
+    expectZodError(() => mapListingToLiveWixV3Payload(BASE_LISTING, { quantity: -1 }));
+    expectZodError(() => mapListingToLiveWixV3Payload(BASE_LISTING, { quantity: 1.5 }));
     expectZodError(() => mapListingToWixV1InventoryPayload({ quantity: -1 }));
     expectZodError(() => mapListingToWixV1InventoryPayload({ quantity: 2.25 }));
+  });
+
+  it("maps a sync-ready listing to a live Wix V3 REST product-with-inventory payload", () => {
+    const payload = mapListingToLiveWixV3Payload(BASE_LISTING);
+
+    expect(payload).toEqual({
+      product: {
+        name: "Victorian Mahogany Side Chair",
+        productType: "PHYSICAL",
+        slug: "ant-1890-chair-01",
+        description: BASE_LISTING.description,
+        visible: true,
+        variantsInfo: {
+          variants: [
+            {
+              sku: "ANT-1890_Chair.01",
+              price: {
+                actualPrice: {
+                  amount: "1200.00",
+                },
+              },
+              inventoryItem: {
+                trackQuantity: true,
+                quantity: 1,
+                inStock: true,
+              },
+            },
+          ],
+        },
+        media: {
+          itemsInfo: {
+            items: [
+              {
+                url: "https://cdn.example.com/items/chair-01-front.jpg",
+                altText: "Victorian Mahogany Side Chair (1)",
+              },
+              {
+                url: "https://cdn.example.com/items/chair-01-back.jpg",
+                altText: "Victorian Mahogany Side Chair (2)",
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it("formats live Wix V3 fractional prices and zero-quantity options", () => {
+    const payload = mapListingToLiveWixV3Payload(
+      { ...BASE_LISTING, price: 1250.5 },
+      { quantity: 0, visible: false, trackQuantity: false },
+    );
+
+    expect(payload.product.visible).toBe(false);
+    expect(payload.product.variantsInfo.variants[0]?.price.actualPrice.amount).toBe("1250.50");
+    expect(payload.product.variantsInfo.variants[0]?.inventoryItem).toEqual({
+      trackQuantity: false,
+      quantity: 0,
+      inStock: false,
+    });
   });
 });
