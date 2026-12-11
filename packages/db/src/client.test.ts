@@ -21,29 +21,50 @@ describe("resolvePoolSslConfig", () => {
     expect(resolvePoolSslConfig("postgresql://127.0.0.1:5432/salvage_hub", {})).toBeUndefined();
   });
 
-  it("enables verified TLS when localhost explicitly specifies sslmode=require", () => {
+  it("enables TLS following libpq sslmode=require semantics without CA failure", () => {
     expect(
       resolvePoolSslConfig("postgresql://localhost:5432/salvage_hub?sslmode=require", {}),
     ).toEqual({
-      rejectUnauthorized: true,
+      rejectUnauthorized: false,
     });
   });
 
-  it("enables verified TLS for remote Supabase Session Pooler URIs without sslmode", () => {
+  it("enables verified TLS when sslmode=verify-full or verify-ca is requested", () => {
     expect(
-      resolvePoolSslConfig("postgresql://aws-0-eu-west-2.pooler.supabase.com:5432/postgres", {}),
+      resolvePoolSslConfig(
+        "postgresql://aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+        {},
+      ),
     ).toEqual({
       rejectUnauthorized: true,
     });
   });
 
-  it("allows opting out of certificate verification via DATABASE_SSL_REJECT_UNAUTHORIZED=false", () => {
+  it("enables TLS compatible with Supabase Supavisor Session Pooler URIs without sslmode", () => {
+    expect(
+      resolvePoolSslConfig("postgresql://aws-0-eu-west-2.pooler.supabase.com:5432/postgres", {}),
+    ).toEqual({
+      rejectUnauthorized: false,
+    });
+  });
+
+  it("enables verified TLS by default for non-pooler remote hosts and honors explicit env overrides", () => {
+    expect(resolvePoolSslConfig("postgresql://db.example.supabase.co:5432/postgres", {})).toEqual({
+      rejectUnauthorized: true,
+    });
     expect(
       resolvePoolSslConfig("postgresql://db.example.supabase.co:5432/postgres", {
         DATABASE_SSL_REJECT_UNAUTHORIZED: "false",
       }),
     ).toEqual({
       rejectUnauthorized: false,
+    });
+    expect(
+      resolvePoolSslConfig("postgresql://aws-0-eu-west-2.pooler.supabase.com:5432/postgres", {
+        DATABASE_SSL_REJECT_UNAUTHORIZED: "true",
+      }),
+    ).toEqual({
+      rejectUnauthorized: true,
     });
   });
 
