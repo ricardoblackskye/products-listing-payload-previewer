@@ -258,6 +258,22 @@ importers:
       '@salvage/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      next:
+        specifier: ^15.3.0
+        version: 15.5.29(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.1.0
+        version: 19.3.3
+      '@types/react-dom':
+        specifier: ^19.1.0
+        version: 19.3.0(@types/react@19.3.3)
 
   packages/db:
     dependencies:
