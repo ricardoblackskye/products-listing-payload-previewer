@@ -282,9 +282,11 @@ function parseLiveV3ProductRequest(
         name: rawName.trim(),
         productType: "PHYSICAL",
         ...(typeof product.slug === "string" ? { slug: product.slug.trim() } : {}),
-        ...(typeof product.description === "string"
-          ? { description: product.description.trim() }
-          : {}),
+        ...(typeof product.plainDescription === "string"
+          ? { description: product.plainDescription.trim() }
+          : typeof product.description === "string"
+            ? { description: product.description.trim() }
+            : {}),
         ...(typeof product.visible === "boolean" ? { visible: product.visible } : {}),
         variantsInfo: {
           variants: [

@@ -101,9 +101,29 @@ export async function syncSingleListing(
     detectedMode = await services.wixClient.detectCatalogVersion();
     upsertResult = await services.wixClient.upsertListing(listing);
   } catch (error) {
-    const httpStatus = error instanceof WixApiError ? error.status : null;
+    const apiError =
+      error instanceof WixApiError
+        ? error
+        : error instanceof Error &&
+            error.name === "WixApiError" &&
+            typeof (error as { status?: unknown }).status === "number"
+          ? (error as unknown as { readonly status: number; readonly retryCount?: number })
+          : null;
+    const networkError =
+      error instanceof WixNetworkError
+        ? error
+        : error instanceof Error &&
+            error.name === "WixNetworkError" &&
+            typeof (error as { retryCount?: unknown }).retryCount === "number"
+          ? (error as unknown as { readonly retryCount: number })
+          : null;
+    const httpStatus = apiError ? apiError.status : null;
     const retryCount =
-      error instanceof WixApiError || error instanceof WixNetworkError ? error.retryCount : 0;
+      apiError && typeof apiError.retryCount === "number"
+        ? apiError.retryCount
+        : networkError
+          ? networkError.retryCount
+          : 0;
     const errorMessage = error instanceof Error ? error.message : String(error);
     const catalogVersion: WixCatalogMode = detectedMode ?? "V3";
 

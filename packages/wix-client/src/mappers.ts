@@ -13,17 +13,26 @@ import {
   type WixV3Handle,
 } from "@salvage/types";
 
+export interface WixLiveV3MediaItem extends WixMediaItem {
+  readonly mediaType: "IMAGE";
+}
+
 export interface WixLiveV3ProductPayload {
   readonly product: {
     readonly name: string;
     readonly productType: "PHYSICAL";
+    readonly physicalProperties: Record<string, never>;
     readonly slug: WixV3Handle;
-    readonly description: string;
+    readonly plainDescription: string;
     readonly visible: boolean;
+    readonly revision?: string;
     readonly variantsInfo: {
       readonly variants: readonly [
         {
+          readonly choices: readonly [];
           readonly sku: string;
+          readonly visible: boolean;
+          readonly physicalProperties: Record<string, never>;
           readonly price: {
             readonly actualPrice: {
               readonly amount: string;
@@ -39,7 +48,7 @@ export interface WixLiveV3ProductPayload {
     };
     readonly media: {
       readonly itemsInfo: {
-        readonly items: readonly WixMediaItem[];
+        readonly items: readonly WixLiveV3MediaItem[];
       };
     };
   };
@@ -112,18 +121,28 @@ export function mapListingToLiveWixV3Payload(
   options?: WixUpsertOptions,
 ): WixLiveV3ProductPayload {
   const canonical = mapListingToWixV3Payload(listing, options);
+  const mediaItems = (canonical.product.media?.items ?? buildMediaItems(listing))
+    .slice(0, 15)
+    .map((item) => ({
+      ...item,
+      mediaType: "IMAGE" as const,
+    }));
 
   return {
     product: {
       name: canonical.product.name,
       productType: "PHYSICAL",
+      physicalProperties: {},
       slug: canonical.product.handle,
-      description: canonical.product.description,
+      plainDescription: canonical.product.description,
       visible: canonical.product.visible,
       variantsInfo: {
         variants: [
           {
+            choices: [],
             sku: canonical.product.sku,
+            visible: canonical.product.visible,
+            physicalProperties: {},
             price: {
               actualPrice: {
                 amount: canonical.product.price.amount,
@@ -139,7 +158,7 @@ export function mapListingToLiveWixV3Payload(
       },
       media: {
         itemsInfo: {
-          items: canonical.product.media?.items ?? buildMediaItems(listing),
+          items: mediaItems,
         },
       },
     },

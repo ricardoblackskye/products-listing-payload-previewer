@@ -158,7 +158,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function extractFirstQueriedProductId(data: unknown): string | null {
+function extractFirstQueriedProduct(
+  data: unknown,
+): { readonly id: string; readonly revision?: string } | null {
   if (!isRecord(data)) {
     throw new WixClientError("Invalid Wix product query response: expected a JSON object");
   }
@@ -172,7 +174,21 @@ function extractFirstQueriedProductId(data: unknown): string | null {
   if (!isRecord(first)) {
     return null;
   }
-  return typeof first.id === "string" && first.id.trim().length > 0 ? first.id.trim() : null;
+  if (typeof first.id !== "string" || first.id.trim().length === 0) {
+    return null;
+  }
+  const revision =
+    typeof first.revision === "string" && first.revision.trim().length > 0
+      ? first.revision.trim()
+      : undefined;
+  return {
+    id: first.id.trim(),
+    ...(revision !== undefined ? { revision } : {}),
+  };
+}
+
+function extractFirstQueriedProductId(data: unknown): string | null {
+  return extractFirstQueriedProduct(data)?.id ?? null;
 }
 
 function parseLiveWixV3ProductResponse(
@@ -296,10 +312,27 @@ function extractErrorDetails(
 
     const code =
       typeof rawCode === "string" && rawCode.trim().length > 0 ? rawCode.trim() : defaultCode;
-    const message =
+    let message =
       typeof rawMessage === "string" && rawMessage.trim().length > 0
         ? rawMessage.trim()
         : defaultMessage;
+
+    if (isRecord(record.details) && isRecord(record.details.validationError)) {
+      const violations = record.details.validationError.fieldViolations;
+      if (Array.isArray(violations) && violations.length > 0) {
+        const formattedViolations = violations
+          .filter(isRecord)
+          .map((v) => {
+            const field = typeof v.field === "string" ? v.field : "";
+            const desc = typeof v.description === "string" ? v.description : "";
+            return field && desc ? `${field}: ${desc}` : field || desc;
+          })
+          .filter((entry) => entry.length > 0);
+        if (formattedViolations.length > 0) {
+          message = `${message} (${formattedViolations.join("; ")})`;
+        }
+      }
+    }
 
     return { code, message };
   }
@@ -508,15 +541,24 @@ export function createWixClient(config: WixClientConfig): WixClient {
         });
 
         let totalRetries = queryRes.retryCount;
-        const existingId = extractFirstQueriedProductId(queryRes.data);
+        const existing = extractFirstQueriedProduct(queryRes.data);
         let writeRes: RequestJsonResponse;
         let created: boolean;
 
-        if (existingId) {
+        if (existing) {
+          const patchPayload: WixLiveV3ProductPayload =
+            existing.revision !== undefined
+              ? {
+                  product: {
+                    ...livePayload.product,
+                    revision: existing.revision,
+                  },
+                }
+              : livePayload;
           writeRes = await requestJson(
             "PATCH",
-            `/stores/v3/products/${encodeURIComponent(existingId)}`,
-            { body: livePayload },
+            `/stores/v3/products/${encodeURIComponent(existing.id)}`,
+            { body: patchPayload },
           );
           created = false;
         } else {

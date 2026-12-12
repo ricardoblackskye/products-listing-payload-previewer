@@ -184,13 +184,17 @@ describe("wix payload mappers", () => {
       product: {
         name: "Victorian Mahogany Side Chair",
         productType: "PHYSICAL",
+        physicalProperties: {},
         slug: "ant-1890-chair-01",
-        description: BASE_LISTING.description,
+        plainDescription: BASE_LISTING.description,
         visible: true,
         variantsInfo: {
           variants: [
             {
+              choices: [],
               sku: "ANT-1890_Chair.01",
+              visible: true,
+              physicalProperties: {},
               price: {
                 actualPrice: {
                   amount: "1200.00",
@@ -210,10 +214,12 @@ describe("wix payload mappers", () => {
               {
                 url: "https://cdn.example.com/items/chair-01-front.jpg",
                 altText: "Victorian Mahogany Side Chair (1)",
+                mediaType: "IMAGE",
               },
               {
                 url: "https://cdn.example.com/items/chair-01-back.jpg",
                 altText: "Victorian Mahogany Side Chair (2)",
+                mediaType: "IMAGE",
               },
             ],
           },
